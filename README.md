@@ -71,7 +71,9 @@ python scripts/e2e_smoke.py https://<project>.vercel.app/api
 ```
 
 Project environment variables: `JWT_SECRET` and `APPROVAL_HMAC_KEY` (required, 32+ random characters),
-`DATABASE_URL` (PostgreSQL, e.g. Neon; without it each function instance keeps its own in-memory sample data),
+`DATABASE_URL` (PostgreSQL: the Neon integration on Vercel sets it; run `alembic upgrade head` and `python -m app.seed`
+from `services/api` against the *direct* URL once; without it each function instance keeps its own in-memory sample
+data; run `python -m app.seed --refresh-dates` when the sample requests pass the gateway's 72 h window),
 `OPENROUTER_API_KEY` / `GROQ_API_KEY` (the assistant, reports and the invoice reader; without a key invoices go to a
 person as NEEDS-REVIEW with `LLM_UNAVAILABLE`). Scanned PDFs need OCR (PaddleOCR / Tesseract), which runs in Docker,
 not on Vercel; text-layer PDFs and images with a vision model work there.
