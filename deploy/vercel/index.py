@@ -47,9 +47,9 @@ for _key, _value in {"GATEWAY_URL": "http://gateway:8000", "AGENT_URL": "http://
                      # (decision 01/12, test invoices only: the image reaches the provider unmasked).
                      "OCR_ENGINE": "vision", "OCR_VISION_ALLOW_UNMASKED": "true",
                      "OCR_PROVIDER": "groq" if os.environ.get("GROQ_API_KEY") else "openrouter",
-                     "OCR_MODEL": ("meta-llama/llama-4-scout-17b-16e-instruct" if os.environ.get("GROQ_API_KEY")
-                                   else "openrouter/free"),
-                     "OCR_FALLBACK_PROVIDERS": "openrouter:openrouter/free",
+                     # checked 01/12: qwen3.8-27b is the Groq model that reads images (llama-4-scout was retired)
+                     "OCR_MODEL": "qwen/qwen3.8-27b" if os.environ.get("GROQ_API_KEY") else "google/gemma-4-31b-it:free",
+                     "OCR_FALLBACK_PROVIDERS": "openrouter:google/gemma-4-31b-it:free,openrouter:google/gemma-4-26b-a4b-it:free",
                      # text roles: OpenRouter's free router first, then Groq (free tiers, decision 28/11)
                      "LLM_PROVIDER": "openrouter" if os.environ.get("OPENROUTER_API_KEY") else "groq",
                      "OPENROUTER_MODEL": "openrouter/free", "GROQ_MODEL": "openai/gpt-oss-20b",
