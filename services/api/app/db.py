@@ -173,6 +173,38 @@ class InvoiceFileRow(Base):
     created_at: Mapped[datetime] = mapped_column(Timestamp)
 
 
+class EmployeePayeeRow(Base):
+    """An employee's reimbursement payee: a vendor record (with the usual bank-account hold and confirmation)."""
+
+    __tablename__ = "employee_payees"
+    __table_args__ = (
+        _tenant_fk("employee_payees", "user_id", "users"),
+        _tenant_fk("employee_payees", "vendor_id", "vendors"),
+        UniqueConstraint("company_id", "vendor_id", name="uq_employee_payees_company_id_vendor_id"),
+    )
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(Id, primary_key=True)
+    vendor_id: Mapped[int] = mapped_column(Id)
+
+
+class ReimbursementClaimRow(Base):
+    """An expense an employee paid and asks back: the receipt is an invoice (read like any other) paid to them."""
+
+    __tablename__ = "reimbursement_claims"
+    __table_args__ = (
+        _tenant_key("reimbursement_claims"),
+        _tenant_fk("reimbursement_claims", "invoice_id", "invoices"),
+        _tenant_fk("reimbursement_claims", "employee_id", "users"),
+        UniqueConstraint("company_id", "invoice_id", name="uq_reimbursement_claims_company_id_invoice_id"),
+    )
+    id: Mapped[int] = mapped_column(Id, primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
+    invoice_id: Mapped[int] = mapped_column(Id)
+    employee_id: Mapped[int] = mapped_column(Id)
+    note: Mapped[str] = mapped_column(String(500), default="")
+    created_at: Mapped[datetime] = mapped_column(Timestamp)
+
+
 class InvoiceLineItemRow(Base):
     """The invoice's items as NUMERIC rows (fields.line_items stays the extractor's raw output)."""
 

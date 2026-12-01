@@ -32,7 +32,7 @@ from securefin_contracts import (
     Vendor,
 )
 
-from .models import PaymentRecord
+from .models import Claim, PaymentRecord
 from .passwords import demo_password_hash
 
 T = TypeVar("T")
@@ -105,6 +105,13 @@ class DataStore(Protocol):
     def add_bank_account(self, company_id: int, vendor_id: int, bank_name: str, iban: str, requested_by: int,
                          hold_until: datetime) -> BankAccount: ...  # always ON_HOLD
     def verify_account(self, account_id: int, verified_by: int) -> None: ...
+    # -- expense reimbursement (an employee's payee is a vendor record; a claim points at the receipt's invoice)
+    def employee_vendor(self, company_id: int, user_id: int) -> int | None: ...
+    def link_employee_vendor(self, company_id: int, user_id: int, vendor_id: int) -> None: ...
+    def employee_of_vendor(self, company_id: int, vendor_id: int) -> int | None: ...
+    def add_claim(self, company_id: int, invoice_id: int, employee_id: int, note: str) -> Claim: ...
+    def company_claims(self, company_id: int) -> list[Claim]: ...
+    def claim_for_invoice(self, company_id: int, invoice_id: int) -> Claim | None: ...
     # -- invoices and payment requests
     def invoice_by_sha(self, company_id: int, file_sha256: str) -> Invoice | None: ...
     def invoice_by_number(self, company_id: int, vendor_id: int, invoice_no: str) -> Invoice | None: ...
@@ -141,6 +148,8 @@ class Store:
     approval_entries: dict[int, list[ApprovalEntry]] = field(default_factory=dict)
     approval_results: dict[int, ApprovalResult] = field(default_factory=dict)
     passwords: dict[int, str] = field(default_factory=dict)
+    employee_payees: dict[tuple[int, int], int] = field(default_factory=dict)  # (company, user) -> vendor
+    claims: dict[int, Claim] = field(default_factory=dict)
     _pay_lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
     # -- reads -----------------------------------------------------------------
@@ -277,6 +286,30 @@ class Store:
 
     def company_vendors(self, company_id: int) -> list[Vendor]:
         return sorted((v for v in self.vendors.values() if v.company_id == company_id), key=lambda v: v.name.lower())
+
+    def employee_vendor(self, company_id: int, user_id: int) -> int | None:
+        return self.employee_payees.get((company_id, user_id))
+
+    def link_employee_vendor(self, company_id: int, user_id: int, vendor_id: int) -> None:
+        self.employee_payees[(company_id, user_id)] = vendor_id
+
+    def employee_of_vendor(self, company_id: int, vendor_id: int) -> int | None:
+        return next((u for (c, u), v in self.employee_payees.items() if c == company_id and v == vendor_id), None)
+
+    def add_claim(self, company_id: int, invoice_id: int, employee_id: int, note: str) -> Claim:
+        if self.claim_for_invoice(company_id, invoice_id) is not None:
+            raise DuplicateRecord("invoice_id")
+        claim = Claim(id=_next_id(self.claims), company_id=company_id, invoice_id=invoice_id, employee_id=employee_id,
+                      note=note, created_at=datetime.now(UTC).replace(microsecond=0))
+        self.claims[claim.id] = claim
+        return claim
+
+    def company_claims(self, company_id: int) -> list[Claim]:
+        return sorted((c for c in self.claims.values() if c.company_id == company_id), key=lambda c: -c.id)
+
+    def claim_for_invoice(self, company_id: int, invoice_id: int) -> Claim | None:
+        return next((c for c in self.claims.values() if c.company_id == company_id and c.invoice_id == invoice_id),
+                    None)
 
     def add_vendor(self, company_id: int, name: str, tax_id: str | None = None) -> Vendor:
         vendor = Vendor(id=_next_id(self.vendors), company_id=company_id, name=name, tax_id=tax_id,

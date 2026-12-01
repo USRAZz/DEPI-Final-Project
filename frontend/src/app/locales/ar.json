@@ -69,5 +69,6 @@
   "issue.SCHEMA_INVALID": "البيانات المقروءة مش مكتملة",
   "issue.ETA_NOT_VALID": "الفاتورة الإلكترونية مش صالحة في منظومة الضرائب",
   "issue.ETA_NOT_ADDRESSED_TO_COMPANY": "الفاتورة الإلكترونية دي متوجهة لشركة تانية",
-  "issue.ETA_NOT_AN_INVOICE": "المستند ده من منظومة الضرائب مش فاتورة"
+  "issue.ETA_NOT_AN_INVOICE": "المستند ده من منظومة الضرائب مش فاتورة",
+  "issue.NO_REIMBURSEMENT_ACCOUNT": "الموظف لسه ما سجّلش حساب بنكي للاسترداد"
 }

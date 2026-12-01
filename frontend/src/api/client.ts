@@ -5,14 +5,16 @@ import type {
   AuditLog,
   AuthConfig,
   BankChangeView,
+  ClaimView,
   Company,
   DashboardView,
   EtaImportResult,
   ExecutionView,
+  InviteOut,
   Invoice,
   InvoiceRow,
   InvoiceView,
-  InviteOut,
+  PayeeView,
   PaymentRequestView,
   PaymentRow,
   ProposalOut,
@@ -122,6 +124,17 @@ export function uploadInvoice(file: File) {
   form.append('file', file)
   return request<InvoiceView>('/v1/invoices/upload', { method: 'POST', body: form })
 }
+// Expense reimbursement: my payee account (held, then confirmed by a second person) and my receipts
+export const getMyPayee = () => request<PayeeView>('/me/reimbursement-account')
+export const setMyPayee = (bank_name: string, iban: string) => post<PayeeView>('/me/reimbursement-account', { bank_name, iban })
+export const listClaims = (mine = false) => request<ClaimView[]>(`/reimbursements${mine ? '?mine=true' : ''}`)
+export function submitClaim(file: File, note: string) {
+  const form = new FormData()
+  form.append('file', file)
+  form.append('note', note)
+  return request<ClaimView>('/reimbursements', { method: 'POST', body: form })
+}
+
 /** Egyptian e-invoices (ETA document JSON): read as is and checked by code, no reader involved. */
 export const importEtaInvoices = (documents: unknown) => post<EtaImportResult[]>('/v1/invoices/import-eta', documents)
 export const reviewInvoice = (

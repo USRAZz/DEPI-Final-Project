@@ -138,16 +138,25 @@ def upload_invoice(
         raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "file larger than 10 MB")
     if not body:
         raise HTTPException(422, "the file is empty")
-    sha = hashlib.sha256(body).hexdigest()
-    if sha256 and sha256.lower() != sha:
+    if sha256 and sha256.lower() != hashlib.sha256(body).hexdigest():
         raise HTTPException(422, "sha256 does not match the file")
+    invoice = ingest(store, gateway, caller, body, suffix, file.content_type)
+    return _view(store, invoice)
+
+
+def ingest(store: DataStore, gateway, caller: Uploader, body: bytes, suffix: str, content_type: str | None, *,
+           payee_vendor_id: int | None = None, reimbursement: bool = False) -> Invoice:
+    """Read one file and store it as an invoice: the same reader and checks for an upload, n8n's e-mail and an
+    employee's receipt. A receipt (reimbursement=True) is paid to the employee's payee (payee_vendor_id), so the shop
+    printed on it is not matched against the vendor registry."""
+    sha = hashlib.sha256(body).hexdigest()
     if (existing := store.invoice_by_sha(caller.company_id, sha)) is not None:
         # the same bytes again: still refused, but an invoice saved before files were kept gets its file back
         store.save_invoice_file(caller.company_id, sha, _content_type(f"invoice{suffix}"), body)
         raise HTTPException(status.HTTP_409_CONFLICT,
                             {"message": "this file was already uploaded", "invoice_id": existing.id})
 
-    extracted = _extract(body, suffix, file.content_type)
+    extracted = _extract(body, suffix, content_type)
     issues: list[str] = []
     fields: InvoiceData | None = None
     if extracted is None:
@@ -158,9 +167,14 @@ def upload_invoice(
             extracted.category
         issues = list(extracted.issue_codes)
 
-    vendor_id = _match_vendor(store, caller.company_id, fields.vendor if fields else None)
+    vendor_id = payee_vendor_id if reimbursement else _match_vendor(store, caller.company_id,
+                                                                     fields.vendor if fields else None)
     duplicate_of = None
-    if fields is not None and vendor_id is not None:
+    if reimbursement and vendor_id is None:
+        issues.append("NO_REIMBURSEMENT_ACCOUNT")
+    elif reimbursement:
+        pass  # the shop on the receipt is not a vendor of the company: nothing to match or compare
+    elif fields is not None and vendor_id is not None:
         earlier = store.invoice_by_number(caller.company_id, vendor_id, fields.invoice_no)
         if earlier is not None:
             duplicate_of = earlier.id
@@ -170,7 +184,7 @@ def upload_invoice(
                         if a.status == BankAccountStatus.VERIFIED}
             if verified and fields.iban.replace(" ", "").upper() not in verified:
                 issues.append("BANK_ACCOUNT_MISMATCH")
-    if fields is not None and vendor_id is None:
+    if fields is not None and vendor_id is None and not reimbursement:
         issues.append("UNKNOWN_VENDOR")
 
     issues = list(dict.fromkeys(issues))[:20]
@@ -192,14 +206,15 @@ def upload_invoice(
     store.save_invoice_file(caller.company_id, sha, _content_type(f"invoice{suffix}"), body)
     if caller.user is not None:
         record_event(gateway, caller.user, "invoice_upload", state.value,
-                     {"invoice_id": invoice.id, "status": state.value, "issues": issues})
+                     {"invoice_id": invoice.id, "status": state.value, "issues": issues,
+                      **({"via": "reimbursement"} if reimbursement else {})})
     else:
         try:
             gateway.record_event(caller.company_id, None, "invoice_upload", state.value,
                                  {"invoice_id": invoice.id, "status": state.value, "issues": issues, "via": "n8n"})
         except Exception:  # noqa: BLE001 - the invoice is stored; a missing log entry is reported, not fatal
             log.warning("invoice_upload not recorded in the audit log")
-    return _view(store, invoice)
+    return invoice
 
 
 def _view(store: DataStore, invoice: Invoice) -> InvoiceView:
@@ -258,6 +273,9 @@ def review_invoice(invoice_id: int, body: ReviewIn, user: FinanceDep, store: Sto
     invoice = store.invoice(invoice_id, user.company_id)
     if invoice is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "invoice not found")
+    claim = store.claim_for_invoice(user.company_id, invoice.id)
+    if claim is not None and claim.employee_id == user.id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, ["you cannot review your own expense claim"])
     if invoice.status in (InvoiceStatus.PENDING_APPROVAL, InvoiceStatus.PAID_SIMULATED):
         raise HTTPException(status.HTTP_409_CONFLICT, [f"invoice is {invoice.status.value}: it cannot be changed"])
     changes: dict = {}

@@ -112,6 +112,20 @@ export interface InvoiceView {
   has_file: boolean
 }
 
+/** GET/POST /me/reimbursement-account: the employee's own payee for expense claims. */
+export interface PayeeView {
+  vendor_id: number | null
+  account: BankChangeView | null
+}
+
+/** GET/POST /reimbursements: an expense the employee paid and asks back. */
+export interface ClaimView {
+  claim: { id: number; company_id: number; invoice_id: number; employee_id: number; note: string; created_at: string }
+  employee: { id: number; full_name: string }
+  invoice: InvoiceView
+  payment_status: InvoiceStatus | null
+}
+
 /** One document of POST /v1/invoices/import-eta. */
 export interface EtaImportResult {
   index: number

@@ -86,6 +86,12 @@ def _verified_account(store: DataStore, request: PaymentRecord) -> BankAccount:
     return account
 
 
+def _claimant(store: DataStore, user: User, invoice_id: int) -> bool:
+    """The user is the employee this invoice reimburses (they never act on their own claim)."""
+    claim = store.claim_for_invoice(user.company_id, invoice_id)
+    return claim is not None and claim.employee_id == user.id
+
+
 def _approval_state(store: DataStore, request: PaymentRecord) -> ApprovalState:
     result = store.approval_result(request.id)
     if result is not None:
@@ -251,6 +257,11 @@ def propose_payment(action: ProposedAction, user: UserDep, store: StoreDep, gate
     invoice = store.invoice(params.invoice_id, user.company_id)
     if invoice is None:
         raise _not_found("invoice")
+    if (claim := store.claim_for_invoice(user.company_id, invoice.id)) is not None:
+        if claim.employee_id == user.id:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, ["you cannot request payment of your own expense claim"])
+        if params.vendor_id != store.employee_vendor(user.company_id, claim.employee_id):
+            raise HTTPException(status.HTTP_409_CONFLICT, ["an expense claim is paid only to the employee's account"])
     if invoice.vendor_id != params.vendor_id:
         raise HTTPException(status.HTTP_409_CONFLICT, ["the invoice belongs to another vendor"])
     if invoice.status in NOT_PAYABLE:
@@ -299,6 +310,8 @@ def decide_payment_request(
         raise _not_found("payment request")
     if user.role not in APPROVER_ROLES:
         raise HTTPException(status.HTTP_403_FORBIDDEN, ["your role cannot approve payments"])
+    if _claimant(store, user, request.invoice_id):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, ["you cannot approve your own expense claim"])
     if request.status != InvoiceStatus.PENDING_APPROVAL:
         raise HTTPException(status.HTTP_409_CONFLICT, ["request is not awaiting approval"])
     _verified_account(store, request)
@@ -331,6 +344,8 @@ def execute_payment_request(request_id: int, user: UserDep, store: StoreDep, gat
         raise _not_found("payment request")
     if user.role not in EXECUTOR_ROLES:
         raise HTTPException(status.HTTP_403_FORBIDDEN, ["your role cannot execute payments"])
+    if _claimant(store, user, request.invoice_id):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, ["you cannot pay out your own expense claim"])
     if request.status != InvoiceStatus.PENDING_APPROVAL:
         raise HTTPException(status.HTTP_409_CONFLICT, [f"request is {request.status.value}, not awaiting execution"])
     _verified_account(store, request)

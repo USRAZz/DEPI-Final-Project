@@ -33,15 +33,17 @@ from .db import (
     ApprovalResponseRow,
     BankAccountRow,
     CompanyRow,
+    EmployeePayeeRow,
     InvoiceFileRow,
     InvoiceLineItemRow,
     InvoiceRow,
     PaymentRequestRow,
     PaymentRiskRow,
+    ReimbursementClaimRow,
     UserRow,
     VendorRow,
 )
-from .models import PaymentRecord
+from .models import Claim, PaymentRecord
 from .store import ApprovalEntry, DuplicateRecord, PaymentStateConflict, Store, same_invoice_no
 
 
@@ -280,6 +282,42 @@ class SqlStore:
                              .order_by(func.lower(VendorRow.name)))
             return [_vendor(r) for r in rows]
 
+    def employee_vendor(self, company_id: int, user_id: int) -> int | None:
+        row = self._tenant_one(company_id, select(EmployeePayeeRow).where(
+            EmployeePayeeRow.company_id == company_id, EmployeePayeeRow.user_id == user_id))
+        return row.vendor_id if row else None
+
+    def link_employee_vendor(self, company_id: int, user_id: int, vendor_id: int) -> None:
+        with self._tenant(company_id) as s:
+            s.add(EmployeePayeeRow(company_id=company_id, user_id=user_id, vendor_id=vendor_id))
+
+    def employee_of_vendor(self, company_id: int, vendor_id: int) -> int | None:
+        row = self._tenant_one(company_id, select(EmployeePayeeRow).where(
+            EmployeePayeeRow.company_id == company_id, EmployeePayeeRow.vendor_id == vendor_id))
+        return row.user_id if row else None
+
+    def add_claim(self, company_id: int, invoice_id: int, employee_id: int, note: str) -> Claim:
+        try:
+            with self._tenant(company_id) as s:
+                row = ReimbursementClaimRow(company_id=company_id, invoice_id=invoice_id, employee_id=employee_id,
+                                            note=note, created_at=datetime.now(UTC).replace(microsecond=0))
+                s.add(row)
+                s.flush()
+                return _claim(row)
+        except IntegrityError:
+            raise DuplicateRecord("invoice_id") from None
+
+    def company_claims(self, company_id: int) -> list[Claim]:
+        with self._tenant(company_id) as s:
+            rows = s.scalars(select(ReimbursementClaimRow).where(ReimbursementClaimRow.company_id == company_id)
+                             .order_by(ReimbursementClaimRow.id.desc()))
+            return [_claim(r) for r in rows]
+
+    def claim_for_invoice(self, company_id: int, invoice_id: int) -> Claim | None:
+        row = self._tenant_one(company_id, select(ReimbursementClaimRow).where(
+            ReimbursementClaimRow.company_id == company_id, ReimbursementClaimRow.invoice_id == invoice_id))
+        return _claim(row) if row else None
+
     def add_vendor(self, company_id: int, name: str, tax_id: str | None = None) -> Vendor:
         with self._session.begin() as s:
             row = VendorRow(company_id=company_id, name=name, tax_id=tax_id, created_at=datetime.now(UTC))
@@ -385,6 +423,11 @@ class SqlStore:
                               "payment_requests"):
                     s.execute(text(f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), "
                                    f"(SELECT coalesce(max(id), 0) + 1 FROM {table}), false)"))
+
+
+def _claim(row: ReimbursementClaimRow) -> Claim:
+    return Claim(id=row.id, company_id=row.company_id, invoice_id=row.invoice_id, employee_id=row.employee_id,
+                 note=row.note, created_at=_utc(row.created_at))
 
 
 def _line_items(inv: Invoice) -> list[InvoiceLineItemRow]:

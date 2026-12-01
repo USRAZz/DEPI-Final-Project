@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from pydantic import ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 from securefin_contracts import PaymentRequestInfo
 
 _INFO_FIELDS = set(PaymentRequestInfo.model_fields)
@@ -20,3 +20,16 @@ class PaymentRecord(PaymentRequestInfo):
     def info(self) -> PaymentRequestInfo:
         """What the gateway reads through GET /payments/{id}."""
         return PaymentRequestInfo.model_validate(self.model_dump(include=_INFO_FIELDS))
+
+
+class Claim(BaseModel):
+    """An expense reimbursement: the receipt (an invoice of the company) and the employee to pay back."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: int
+    company_id: int
+    invoice_id: int
+    employee_id: int
+    note: str = Field(default="", max_length=500)
+    created_at: datetime

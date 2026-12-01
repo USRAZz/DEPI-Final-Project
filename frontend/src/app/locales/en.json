@@ -69,5 +69,6 @@
   "issue.SCHEMA_INVALID": "Fields read are incomplete",
   "issue.ETA_NOT_VALID": "The tax authority does not list this e-invoice as valid",
   "issue.ETA_NOT_ADDRESSED_TO_COMPANY": "This e-invoice is addressed to another company",
-  "issue.ETA_NOT_AN_INVOICE": "This ETA document is not an invoice"
+  "issue.ETA_NOT_AN_INVOICE": "This ETA document is not an invoice",
+  "issue.NO_REIMBURSEMENT_ACCOUNT": "The employee has no reimbursement bank account yet"
 }
