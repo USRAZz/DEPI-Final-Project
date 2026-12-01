@@ -2,6 +2,7 @@
 OCR -> LLM 1 (raw text -> fields) -> GATE 1 (checks) -> LLM 2 (category) -> GATE 2 (duplicate) -> result.
 Saving to the database is the API's job; this returns a clear result object."""
 import json
+import logging
 import os
 import re
 import time
@@ -15,6 +16,8 @@ from ai_core.prompts import load_prompt, untrusted
 
 from .ocr import extract_text_and_confidence
 from .schemas import CATEGORIES, CategoryResult, ExtractionResult, InvoiceFields
+
+log = logging.getLogger(__name__)
 
 _SEEN: dict[str, str] = {}  # in-memory duplicate memory for local tests; Ziad's risk service replaces it
 
@@ -82,6 +85,7 @@ def process_invoice(path, *, invoice_id: str | None = None, llm_extract=None, ll
     try:
         text, ocr_confidence = extract_text_and_confidence(path)
     except Exception as e:
+        log.warning("OCR failed: %s", e)
         return result("FAILED", issues=[f"OCR failed: {e}"], issue_codes=["OCR_FAILED"])
     if len(text.strip()) < 20:
         return result("FAILED", issues=["OCR returned almost no text"], issue_codes=["OCR_FAILED"], ocr_chars=len(text))
@@ -99,10 +103,12 @@ def process_invoice(path, *, invoice_id: str | None = None, llm_extract=None, ll
                                          {"role": "user", "content": untrusted(mask_sensitive(text))}],
                                         InvoiceFields, budget=budget)
     except (StructuredOutputError, BudgetExceeded) as e:
-        codes = [INJECTION_CODE] if injected else []
-        return result("FAILED", issues=[f"extraction failed: {e}"] + [ISSUE_MESSAGES[c] for c in codes],
+        log.warning("extraction failed after OCR (%s chars): %s", len(text), e)
+        codes = ["EXTRACTION_FAILED"] + ([INJECTION_CODE] if injected else [])
+        return result("FAILED", issues=[f"extraction failed: {e}"] + [ISSUE_MESSAGES[c] for c in codes if c in ISSUE_MESSAGES],
                       issue_codes=codes, ocr_chars=len(text))
     except Exception as e:  # noqa: BLE001 - no key, every provider out of quota, provider down: a person reads it
+        log.warning("LLM unavailable for extraction: %s: %s", type(e).__name__, e)
         codes = ["LLM_UNAVAILABLE"] + ([INJECTION_CODE] if injected else [])
         return result("FAILED", issues=[f"LLM unavailable: {type(e).__name__}"]
                       + [ISSUE_MESSAGES[c] for c in codes if c in ISSUE_MESSAGES],

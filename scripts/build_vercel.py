@@ -34,7 +34,8 @@ pillow>=10.0
 """
 
 VERCEL = {
-    "functions": {"api/index.py": {"maxDuration": 60, "memory": 1024, "includeFiles": "securefin/**"}},
+    # 300 s: reading an invoice image with a vision model, then extracting and categorizing it, can take 1-2 minutes
+    "functions": {"api/index.py": {"maxDuration": 300, "includeFiles": "securefin/**"}},
     "rewrites": [
         {"source": "/api/:path*", "destination": "/api/index?__path=:path*"},
         {"source": "/healthz", "destination": "/api/index?__path=__healthz"},

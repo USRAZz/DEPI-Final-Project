@@ -43,6 +43,7 @@
   "issue.UNKNOWN_VENDOR": "المورد مش مسجّل",
   "issue.EXTRACTOR_UNAVAILABLE": "القارئ الآلي مكانش متاح",
   "issue.OCR_FAILED": "مقدرناش نقرا صورة الفاتورة، دخّل البيانات بإيدك",
+  "issue.EXTRACTION_FAILED": "اتقرا النص بس مقدرناش نطلّع البيانات منه، دخّلها بإيدك",
   "issue.LOW_CONFIDENCE": "القراءة مش أكيدة",
   "issue.VENDOR_CHANGE_PENDING": "طلب تغيير حساب بنكي معلّق",
   "issue.FLAGGED": "عليها تنبيه",

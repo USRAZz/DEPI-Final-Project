@@ -46,6 +46,9 @@ for _key, _value in {"GATEWAY_URL": "http://gateway:8000", "AGENT_URL": "http://
                      # No OCR engine fits in a Vercel function: the invoice image is read by a vision model
                      # (decision 01/12, test invoices only: the image reaches the provider unmasked).
                      "OCR_ENGINE": "vision", "OCR_VISION_ALLOW_UNMASKED": "true",
+                     # inside the function's 300 s (vercel.json): the api waits for the extractor, which keeps a
+                     # budget for the LLM steps after the image is read
+                     "EXTRACTOR_TIMEOUT_S": "270", "INVOICE_MAX_SECONDS": "240", "LLM_TIMEOUT_SECONDS": "90",
                      "OCR_PROVIDER": "groq" if os.environ.get("GROQ_API_KEY") else "openrouter",
                      # checked 01/12: qwen3.8-27b is the Groq model that reads images (llama-4-scout was retired)
                      "OCR_MODEL": "qwen/qwen3.8-27b" if os.environ.get("GROQ_API_KEY") else "google/gemma-4-31b-it:free",
