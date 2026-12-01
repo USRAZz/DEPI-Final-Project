@@ -40,7 +40,6 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
-from sqlalchemy.pool import NullPool
 
 Json = JSON().with_variant(JSONB(), "postgresql")
 Id = BigInteger().with_variant(Integer, "sqlite")  # BIGINT ids; SQLite only auto-increments INTEGER PRIMARY KEY
@@ -318,7 +317,13 @@ def make_engine(url: str) -> Engine:
     url = normalize_url(url)
     # pool_pre_ping: serverless databases (Neon) close idle connections.
     if os.environ.get("VERCEL"):
-        # Many short-lived function instances: hold no idle connections and let the database's
-        # own pooler (Neon's "-pooler" host) share them.
-        return create_engine(url, pool_pre_ping=True, poolclass=NullPool)
+        return create_engine(url, **serverless_pool())
     return create_engine(url, pool_pre_ping=True)
+
+
+def serverless_pool() -> dict:
+    """Vercel: a warm function instance serves many requests, so it keeps a few connections open (a new TLS
+    connection per query made a list page take 48 s). Recycled before Neon's pooler drops idle ones; psycopg's
+    automatic prepared statements are off because Neon's pooler hands each transaction to any server connection."""
+    return {"pool_size": 2, "max_overflow": 4, "pool_recycle": 240, "pool_pre_ping": True,
+            "connect_args": {"prepare_threshold": None}}

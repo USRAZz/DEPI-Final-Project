@@ -24,10 +24,9 @@ def build_engine() -> Engine | None:
     if not url:
         return None
     if os.environ.get("VERCEL"):
-        # short-lived function instances: hold no idle connections, Neon's pooler shares them
-        from sqlalchemy.pool import NullPool
-
-        return create_engine(normalize_url(url), pool_pre_ping=True, poolclass=NullPool)
+        # a warm instance serves many requests: keep a few connections (see services/api/app/db.py serverless_pool)
+        return create_engine(normalize_url(url), pool_size=2, max_overflow=4, pool_recycle=240, pool_pre_ping=True,
+                             connect_args={"prepare_threshold": None})
     return create_engine(normalize_url(url), pool_pre_ping=True)
 
 

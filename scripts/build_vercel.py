@@ -36,6 +36,9 @@ pillow>=10.0
 VERCEL = {
     # 300 s: reading an invoice image with a vision model, then extracting and categorizing it, can take 1-2 minutes
     "functions": {"api/index.py": {"maxDuration": 300, "includeFiles": "securefin/**"}},
+    # next to the Neon database (eu-central-1, Frankfurt): the default region (iad1, Washington) added ~90 ms to
+    # every query, and a list page makes hundreds of round trips
+    "regions": ["fra1"],
     "rewrites": [
         {"source": "/api/:path*", "destination": "/api/index?__path=:path*"},
         {"source": "/healthz", "destination": "/api/index?__path=__healthz"},
