@@ -131,6 +131,7 @@ describe('invoices', () => {
     renderAt('/invoices/412')
     expect(await screen.findByRole('alert')).toHaveTextContent('ممكن تكون فاتورة مكررة')
     expect(screen.getAllByText('مش متأكدين منها، راجعها')).toHaveLength(1)
+    expect(screen.getByText(/مفيش ملف متخزن للفاتورة دي/)).toBeInTheDocument()
   })
 
   it('uploads a file and shows the result', async () => {

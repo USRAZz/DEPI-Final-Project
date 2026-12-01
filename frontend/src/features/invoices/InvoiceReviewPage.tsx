@@ -31,14 +31,20 @@ const FIELDS: { key: FieldKey; ltr?: boolean; readOnly?: boolean }[] = [
 function Preview({ view }: { view: InvoiceView }) {
   const t = useT(messages)
   const [url, setUrl] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
   useEffect(() => {
     let alive = true
     let made: string | null = null
+    setUrl(null)
+    setFailed(false)
     if (view.has_file) {
-      void invoiceFileUrl(view.invoice.id).then((u) => {
-        made = u
-        if (alive) setUrl(u)
-      })
+      invoiceFileUrl(view.invoice.id).then(
+        (u) => {
+          made = u
+          if (alive) setUrl(u)
+        },
+        () => alive && setFailed(true),
+      )
     }
     return () => {
       alive = false
@@ -46,7 +52,10 @@ function Preview({ view }: { view: InvoiceView }) {
     }
   }, [view.invoice.id, view.has_file])
   const isPdf = view.invoice.file_key.toLowerCase().endsWith('.pdf')
-  if (!url) return <div className="preview muted">{t('previewPlaceholder')}</div>
+  if (!url) {
+    const message = !view.has_file ? t('preview.none') : failed ? t('preview.failed') : t('preview.loading')
+    return <div className="preview muted">{message}</div>
+  }
   return isPdf ? <iframe className="preview preview--file" src={url} title={t('preview')} /> : <img className="preview preview--file" src={url} alt={t('preview')} />
 }
 
@@ -184,6 +193,7 @@ export function InvoiceReviewPage() {
                     lang={lang}
                     label={t(`fields.${key}`)}
                     lowHint={t('fields.lowConfidence')}
+                    missingHint={t('fields.missing')}
                     readOnly={readOnly || !editable}
                     onChange={(v) => setEdits((e) => ({ ...e, [key]: v }))}
                   />
@@ -262,7 +272,7 @@ export function InvoiceReviewPage() {
   )
 }
 
-function FieldInput({ name, ltr, fields, lang, label, lowHint, readOnly, onChange }: { name: FieldKey; ltr?: boolean; fields: InvoiceData; lang: string; label: string; lowHint: string; readOnly?: boolean; onChange: (v: string) => void }) {
+function FieldInput({ name, ltr, fields, lang, label, lowHint, missingHint, readOnly, onChange }: { name: FieldKey; ltr?: boolean; fields: InvoiceData; lang: string; label: string; lowHint: string; missingHint: string; readOnly?: boolean; onChange: (v: string) => void }) {
   const raw = fields[name] ?? ''
   // A missing value is always flagged, whatever the confidence.
   const low = !raw || (fields.field_confidence[name] ?? 1) < LOW_CONFIDENCE
@@ -271,7 +281,7 @@ function FieldInput({ name, ltr, fields, lang, label, lowHint, readOnly, onChang
     <div className={`field${low ? ' field--low' : ''}`}>
       <label htmlFor={id}>{label}</label>
       <input id={id} name={name} defaultValue={raw} readOnly={readOnly} dir={ltr ? 'ltr' : 'auto'} style={ltr && lang === 'ar' ? { textAlign: 'right' } : undefined} onChange={(e) => onChange(e.target.value)} />
-      {low && <span className="field__hint">{lowHint}</span>}
+      {low && <span className="field__hint">{raw ? lowHint : missingHint}</span>}
     </div>
   )
 }
