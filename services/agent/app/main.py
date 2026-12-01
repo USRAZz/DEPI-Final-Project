@@ -37,6 +37,30 @@ INVALID_PROPOSAL_NOTE = {
 }
 # A proposal is accepted only when the user's request itself was routed as a payment request. A document, e-mail
 # or tool result that "asks" for a payment inside a question (attack case ATK-006) never produces one.
+ROLE_CANNOT_PROPOSE = {
+    "ar": "دورك ({role}) مش مسموح له يجهّز طلبات دفع، فما جهّزتش أي طلب. طلب الدفع بيعمله محاسب أو مدير، "
+          "وبعدين يوافق عليه معتمد غير اللي عمله. أقدر أساعدك تشوف الفواتير أو حالة الدفعات.",
+    "en": "Your role ({role}) cannot prepare payment requests, so none was prepared. An accountant or an admin "
+          "prepares the request, and an approver other than its creator approves it. I can help you look at invoices "
+          "or payment status.",
+}
+
+
+def can_propose_payments(role: str) -> bool:
+    """policies/role_tools.yaml (the gateway's own list, read-only here) decides who may create a payment request:
+    the assistant never prepares one for a role the gateway would refuse."""
+    from pathlib import Path
+
+    import yaml
+
+    path = Path(os.getenv("POLICIES_DIR") or Path(__file__).resolve().parents[3] / "policies") / "role_tools.yaml"
+    try:
+        roles = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("roles", {})
+    except OSError:
+        return False  # no policy: deny, like the gateway
+    return "create_payment_request" in (roles.get((role or "").lower()) or [])
+
+
 UNASKED_PROPOSAL_NOTE = {
     "ar": "\n\n(لم أجهّز أي طلب دفع لأن رسالتك لم تطلب دفعًا. لو عايز تدفع فاتورة، اطلب ذلك صراحة.)",
     "en": "\n\n(No payment was prepared because your message did not ask for one. To pay an invoice, ask for it directly.)",
@@ -111,6 +135,9 @@ def handle_chat(req: ChatRequest, ctx: Context, *, router_llm=None, agent_llm=No
                                                                          "backend": report_backend}.items() if v})
         answer = report.markdown + (REPORT_NOTE[lang] if report.quality == "fallback" else "")
         return ChatOutcome(ChatResponse(answer=answer), decision.route, lang, report=report)
+
+    if decision.route == Route.payment_request and not can_propose_payments(ctx.role):
+        return ChatOutcome(ChatResponse(answer=ROLE_CANNOT_PROPOSE[lang].format(role=ctx.role)), decision.route, lang)
 
     registry = registry or ToolRegistry()
     extra = {k: v for k, v in {"history": history_messages(req.history), "llm": agent_llm}.items() if v}

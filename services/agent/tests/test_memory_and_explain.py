@@ -7,7 +7,7 @@ from app.router import Route, RouteDecision, route_request
 from fastapi.testclient import TestClient
 from securefin_contracts import Language, RiskLevel, RiskScore
 
-client = TestClient(main.app)
+client = TestClient(main.app, headers={"X-User-Role": "accountant"})  # as the api sends it: the signed-in role
 GOOD = {"tool": "create_payment_request", "params": {"invoice_id": 3, "vendor_id": 1, "amount": "12500.00"},
         "rationale": "invoice 3 is due"}
 
