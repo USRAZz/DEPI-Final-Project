@@ -298,7 +298,7 @@ class LLM:
         self.usage.models[getattr(r, "model", None) or kw["model"]] += 1
         text = r.choices[0].message.content or ""
         if not text.strip() and r.choices[0].finish_reason == "length":
-            raise RuntimeError("empty reply: the model ran out of tokens (thinking models?). Raise LLM_MAX_TOKENS")
+            raise StructuredOutputError("empty reply: the model ran out of tokens (thinking models?). Raise LLM_MAX_TOKENS")
         u = getattr(r, "usage", None)
         pt, ct = (getattr(u, "prompt_tokens", 0) or 0), (getattr(u, "completion_tokens", 0) or 0)
         self.usage.calls += 1
@@ -313,7 +313,11 @@ class LLM:
         """Ask for JSON, validate it against a Pydantic model, and retry once with the error message."""
         msgs, err = list(messages), None
         for _ in range(retries + 1):
-            raw = self.chat(msgs, json_mode=True, budget=budget)
+            try:
+                raw = self.chat(msgs, json_mode=True, budget=budget)
+            except StructuredOutputError as e:  # empty reply: local JSON mode sometimes emits only whitespace, ask again
+                err = e
+                continue
             try:
                 return schema.model_validate(_extract_json(raw))
             except ValueError as e:  # JSON errors and Pydantic ValidationError both inherit ValueError

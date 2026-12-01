@@ -177,6 +177,34 @@ def test_amount_tokens_are_dropped_from_the_second_reading():
     assert " ".join(w for w in line.split() if not ocr._AMOUNT.fullmatch(w)) == "خدمة صيانة"
 
 
+def test_empty_llm_reply_fails_the_invoice_instead_of_crashing(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from ai_core.llm import LLM
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
+    llm = LLM("openai", "m")
+    out_of_tokens = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=""), finish_reason="length")])
+    monkeypatch.setattr(llm, "_create", lambda kw: out_of_tokens)
+    inv = tmp_path / "inv.txt"
+    inv.write_text("Nile Office invoice A-1 total 114 EGP, paper 100 + tax 14", encoding="utf-8")
+    r = pipeline.process_invoice(inv, llm_extract=llm, llm_categorize=FakeLLM(CATEGORY), seen={})
+    assert r.status == "FAILED" and "ran out of tokens" in r.issues[0]
+
+
+def test_empty_llm_reply_is_asked_again_once(monkeypatch):
+    from types import SimpleNamespace
+    from pydantic import BaseModel
+    from ai_core.llm import LLM
+
+    class One(BaseModel):
+        a: int
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
+    llm = LLM("openai", "m")
+    reply = lambda text, why: SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=text), finish_reason=why)])
+    replies = [reply("", "length"), reply('{"a": 1}', "stop")]
+    monkeypatch.setattr(llm, "_create", lambda kw: replies.pop(0))
+    assert llm.structured([{"role": "user", "content": "x"}], One).a == 1 and not replies
+
 class FakePaddle:
     """Returns page-pixel boxes; for the 2x header crop it returns them in crop pixels, like PaddleOCR."""
 
@@ -193,3 +221,13 @@ class FakePaddle:
 class _Res:
     def __init__(self, payload):
         self.json = {"res": payload}
+
+
+def test_extractor_prompt_defaults_to_v4_and_can_be_pinned_back(monkeypatch):
+    from ai_core.prompts import load_prompt
+    monkeypatch.delenv("PROMPT_VERSION_EXTRACTOR", raising=False)
+    monkeypatch.delenv("PROMPT_VERSION", raising=False)
+    assert "ONE language only" in load_prompt("extractor", json_schema="{}")
+    load_prompt("categorize", categories="a", json_schema="{}")  # other prompts still default to v1
+    monkeypatch.setenv("PROMPT_VERSION_EXTRACTOR", "v1")
+    assert "banners" not in load_prompt("extractor", json_schema="{}")
