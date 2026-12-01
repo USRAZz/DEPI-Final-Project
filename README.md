@@ -48,7 +48,7 @@ frontend build.
 ## Run without Docker, test end to end, deploy
 
 ```powershell
-python -m venv .venv; .venv\Scriptsctivate
+python -m venv .venv; .venv\Scripts\activate
 pip install -e contracts -r services/api/requirements-dev.txt -r services/gateway/requirements-dev.txt `
   -r services/risk/requirements-dev.txt -r services/agent/requirements-dev.txt -r services/extractor/requirements-dev.txt
 python scripts/dev_stack.py          # the five services on 8000-8004, wired like docker-compose, in-memory data
