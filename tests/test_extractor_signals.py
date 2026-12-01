@@ -234,3 +234,16 @@ def test_extractor_prompt_defaults_to_v4_and_can_be_pinned_back(monkeypatch):
     load_prompt("categorize", categories="a", json_schema="{}")  # other prompts still default to v1
     monkeypatch.setenv("PROMPT_VERSION_EXTRACTOR", "v1")
     assert "banners" not in load_prompt("extractor", json_schema="{}")
+
+
+def test_ocr_failure_has_a_code(tmp_path, monkeypatch):
+    """An unreadable image must say why, so the reviewer sees it (no OCR engine on the host, blank scan)."""
+    inv = tmp_path / "inv.png"
+    Image.new("RGB", (50, 50), "white").save(inv)
+
+    def boom(_path):
+        raise RuntimeError("tesseract is not installed")
+    monkeypatch.setattr(pipeline, "extract_text_and_confidence", boom)
+    assert pipeline.process_invoice(inv, seen={}).issue_codes == ["OCR_FAILED"]
+    monkeypatch.setattr(pipeline, "extract_text_and_confidence", lambda _p: ("  ", None))
+    assert pipeline.process_invoice(inv, seen={}).issue_codes == ["OCR_FAILED"]

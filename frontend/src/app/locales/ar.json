@@ -42,6 +42,7 @@
   "issue.BANK_ACCOUNT_MISMATCH": "الحساب البنكي مش حساب المورد الموثّق",
   "issue.UNKNOWN_VENDOR": "المورد مش مسجّل",
   "issue.EXTRACTOR_UNAVAILABLE": "القارئ الآلي مكانش متاح",
+  "issue.OCR_FAILED": "مقدرناش نقرا صورة الفاتورة، دخّل البيانات بإيدك",
   "issue.LOW_CONFIDENCE": "القراءة مش أكيدة",
   "issue.VENDOR_CHANGE_PENDING": "طلب تغيير حساب بنكي معلّق",
   "issue.FLAGGED": "عليها تنبيه",

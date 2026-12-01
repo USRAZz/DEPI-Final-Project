@@ -82,9 +82,9 @@ def process_invoice(path, *, invoice_id: str | None = None, llm_extract=None, ll
     try:
         text, ocr_confidence = extract_text_and_confidence(path)
     except Exception as e:
-        return result("FAILED", issues=[f"OCR failed: {e}"])
+        return result("FAILED", issues=[f"OCR failed: {e}"], issue_codes=["OCR_FAILED"])
     if len(text.strip()) < 20:
-        return result("FAILED", issues=["OCR returned almost no text"], ocr_chars=len(text))
+        return result("FAILED", issues=["OCR returned almost no text"], issue_codes=["OCR_FAILED"], ocr_chars=len(text))
 
     # IBAN and tax id are read by code and masked out of the text: they never reach the LLM provider.
     ibans, tax_ids = find_ibans(text), find_tax_ids(text)

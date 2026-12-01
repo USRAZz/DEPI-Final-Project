@@ -50,9 +50,10 @@ def test_missing_date_needs_review_without_data(result):
 
 
 def test_failed_extraction_needs_review(result):
-    result(ExtractionResult(status="FAILED", issues=["OCR failed"]))
+    result(ExtractionResult(status="FAILED", issues=["OCR failed"], issue_codes=["OCR_FAILED"]))
     r = upload().json()
-    assert r == {"status": "NEEDS-REVIEW", "data": None, "issue_codes": [], "ocr_confidence": None, "category": None}
+    assert r == {"status": "NEEDS-REVIEW", "data": None, "issue_codes": ["OCR_FAILED"], "ocr_confidence": None,
+                 "category": None}
 
 
 def test_unsupported_type_is_rejected(result):

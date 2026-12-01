@@ -352,6 +352,17 @@ class TestInvoiceReview:
         fields = r.json()["invoice"]["fields"]
         assert fields["amount"] == "1850.00" and fields["field_confidence"]["amount"] == 1.0
 
+    def test_unreadable_scan_is_entered_by_hand(self, client, extractor):
+        extractor.answer = ExtractResponse(status="NEEDS-REVIEW", data=None, issue_codes=["OCR_FAILED"])
+        inv = upload(client, as_user(SARA)).json()["invoice"]
+        assert inv["fields"] is None and inv["extraction_issues"] == ["OCR_FAILED"]
+        r = client.post(f"/invoices/{inv['id']}/review", headers=as_user(SARA),
+                        json={"action": "validate", "vendor_id": CAIRONET,
+                              "fields": {"vendor": "Cairo Net", "invoice_no": "SF-1001", "date": "2026-01-05",
+                                         "amount": "1425.00", "currency": "EGP"}})
+        assert r.status_code == 200, r.text
+        assert r.json()["invoice"]["status"] == "VALIDATED" and r.json()["invoice"]["extraction_issues"] == []
+
     def test_reject(self, client):
         r = client.post(f"/invoices/{INV_0412}/review", headers=as_user(SARA), json={"action": "reject"})
         assert r.json()["invoice"]["status"] == "REJECTED"

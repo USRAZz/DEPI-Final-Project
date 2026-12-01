@@ -42,6 +42,7 @@
   "issue.BANK_ACCOUNT_MISMATCH": "IBAN is not the vendor's verified account",
   "issue.UNKNOWN_VENDOR": "Vendor not registered",
   "issue.EXTRACTOR_UNAVAILABLE": "The reader was unavailable",
+  "issue.OCR_FAILED": "The invoice image could not be read; enter the details by hand",
   "issue.LOW_CONFIDENCE": "Low reading confidence",
   "issue.VENDOR_CHANGE_PENDING": "Bank account change on hold",
   "issue.FLAGGED": "Flagged",
