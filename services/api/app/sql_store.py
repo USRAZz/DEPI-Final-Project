@@ -15,14 +15,18 @@ from securefin_contracts import (
     ApprovalStatus,
     BankAccount,
     BankAccountStatus,
+    Company,
     Invoice,
     InvoiceStatus,
+    Language,
     RiskScore,
+    Role,
     User,
     Vendor,
 )
 from sqlalchemy import func, select, text, update
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from .db import (
@@ -37,7 +41,7 @@ from .db import (
     VendorRow,
 )
 from .models import PaymentRecord
-from .store import ApprovalEntry, PaymentStateConflict, Store
+from .store import ApprovalEntry, DuplicateRecord, PaymentStateConflict, Store, same_invoice_no
 
 
 def _utc(value):
@@ -52,7 +56,11 @@ def _cols(row, *, skip: tuple[str, ...] = ()) -> dict:
 
 
 def _user(row: UserRow | None) -> User | None:
-    return User.model_validate(_cols(row)) if row else None
+    return User.model_validate(_cols(row, skip=("password_hash",))) if row else None
+
+
+def _company(row: CompanyRow | None) -> Company | None:
+    return Company.model_validate(_cols(row)) if row else None
 
 
 def _vendor(row: VendorRow | None) -> Vendor | None:
@@ -194,6 +202,7 @@ class SqlStore:
             if row is None or row.status != InvoiceStatus.PENDING_APPROVAL.value:
                 raise PaymentStateConflict(request_id)
             row.status = InvoiceStatus.PAID_SIMULATED.value
+            row.paid_at = datetime.now(UTC)
             s.execute(update(BankAccountRow).where(BankAccountRow.id == row.bank_account_id)
                       .values(times_paid=BankAccountRow.times_paid + 1))
             return _payment(row)
@@ -212,6 +221,137 @@ class SqlStore:
     def set_account_status(self, account_id: int, status: BankAccountStatus) -> None:
         with self._session.begin() as s:
             s.execute(update(BankAccountRow).where(BankAccountRow.id == account_id).values(status=status.value))
+
+    # -- sign-in, companies and users -------------------------------------------
+
+    def company(self, company_id: int) -> Company | None:
+        return _company(self._one(select(CompanyRow).where(CompanyRow.id == company_id)))
+
+    def user_by_email(self, email: str) -> User | None:
+        return _user(self._one(select(UserRow).where(func.lower(UserRow.email) == email.strip().lower())))
+
+    def password_hash(self, user_id: int) -> str | None:
+        return self._one(select(UserRow.password_hash).where(UserRow.id == user_id))
+
+    def set_password(self, user_id: int, password_hash: str) -> None:
+        with self._session.begin() as s:
+            s.execute(update(UserRow).where(UserRow.id == user_id).values(password_hash=password_hash))
+
+    def add_company(self, name: str, tax_id: str | None = None, default_language: Language = Language.AR) -> Company:
+        with self._session.begin() as s:
+            row = CompanyRow(name=name, tax_id=tax_id, default_language=default_language.value,
+                             created_at=datetime.now(UTC))
+            s.add(row)
+            s.flush()
+            return _company(row)
+
+    def add_user(self, company_id: int, email: str, full_name: str, role: Role, language: Language,
+                 password_hash: str | None) -> User:
+        if self.user_by_email(email) is not None:
+            raise DuplicateRecord("email")
+        try:
+            with self._session.begin() as s:
+                row = UserRow(company_id=company_id, email=email.strip().lower(), full_name=full_name, role=role.value,
+                              language=language.value, is_active=True, created_at=datetime.now(UTC),
+                              password_hash=password_hash)
+                s.add(row)
+                s.flush()
+                return _user(row)
+        except IntegrityError:
+            raise DuplicateRecord("email") from None
+
+    def update_user(self, user_id: int, **changes) -> User:
+        values = {k: (v.value if hasattr(v, "value") else v) for k, v in changes.items()}
+        with self._session.begin() as s:
+            s.execute(update(UserRow).where(UserRow.id == user_id).values(**values))
+        return self.user(user_id)
+
+    def company_users(self, company_id: int) -> list[User]:
+        with self._tenant(company_id) as s:
+            rows = s.scalars(select(UserRow).where(UserRow.company_id == company_id).order_by(UserRow.id))
+            return [_user(r) for r in rows]
+
+    # -- vendors and bank accounts ----------------------------------------------
+
+    def company_vendors(self, company_id: int) -> list[Vendor]:
+        with self._tenant(company_id) as s:
+            rows = s.scalars(select(VendorRow).where(VendorRow.company_id == company_id)
+                             .order_by(func.lower(VendorRow.name)))
+            return [_vendor(r) for r in rows]
+
+    def add_vendor(self, company_id: int, name: str, tax_id: str | None = None) -> Vendor:
+        with self._session.begin() as s:
+            row = VendorRow(company_id=company_id, name=name, tax_id=tax_id, created_at=datetime.now(UTC))
+            s.add(row)
+            s.flush()
+            return _vendor(row)
+
+    def add_bank_account(self, company_id: int, vendor_id: int, bank_name: str, iban: str, requested_by: int,
+                         hold_until: datetime) -> BankAccount:
+        with self._session.begin() as s:
+            row = BankAccountRow(company_id=company_id, vendor_id=vendor_id, bank_name=bank_name, iban=iban,
+                                 status=BankAccountStatus.ON_HOLD.value, hold_until=hold_until,
+                                 requested_by=requested_by, times_paid=0, created_at=datetime.now(UTC))
+            s.add(row)
+            s.flush()
+            return _account(row)
+
+    def verify_account(self, account_id: int, verified_by: int) -> None:
+        with self._session.begin() as s:
+            s.execute(update(BankAccountRow).where(BankAccountRow.id == account_id)
+                      .values(status=BankAccountStatus.VERIFIED.value, verified_by=verified_by))
+
+    # -- invoices and payment requests ------------------------------------------
+
+    def invoice_by_sha(self, company_id: int, file_sha256: str) -> Invoice | None:
+        return _invoice(self._tenant_one(company_id, select(InvoiceRow).where(
+            InvoiceRow.company_id == company_id, InvoiceRow.file_sha256 == file_sha256)))
+
+    def invoice_by_number(self, company_id: int, vendor_id: int, invoice_no: str) -> Invoice | None:
+        # invoice_no lives inside the JSON fields; a company has few enough invoices per vendor to compare here
+        with self._tenant(company_id) as s:
+            rows = s.scalars(select(InvoiceRow).where(InvoiceRow.company_id == company_id,
+                                                      InvoiceRow.vendor_id == vendor_id).order_by(InvoiceRow.id))
+            for row in rows:
+                inv = _invoice(row)
+                if inv.fields is not None and same_invoice_no(inv.fields.invoice_no, invoice_no):
+                    return inv
+        return None
+
+    def add_invoice(self, **fields) -> Invoice:
+        draft = Invoice(id=0, **fields)  # validates every field before anything is written
+        data = draft.model_dump(mode="json", exclude={"id"})
+        data["created_at"] = draft.created_at
+        try:
+            with self._session.begin() as s:
+                row = InvoiceRow(**data)
+                s.add(row)
+                s.flush()
+                invoice = draft.model_copy(update={"id": row.id})
+                s.add_all(_line_items(invoice))
+                return _invoice(row)
+        except IntegrityError:
+            raise DuplicateRecord("file_sha256") from None
+
+    def update_invoice(self, invoice_id: int, **changes) -> Invoice:
+        current = self.invoice_by_id(invoice_id)
+        updated = Invoice.model_validate({**current.model_dump(), **changes})
+        data = updated.model_dump(mode="json", exclude={"id", "created_at", "company_id"})
+        with self._session.begin() as s:
+            s.execute(update(InvoiceRow).where(InvoiceRow.id == invoice_id).values(**data))
+        return self.invoice_by_id(invoice_id)
+
+    def add_payment_request(self, **fields) -> PaymentRecord:
+        draft = PaymentRecord(id=0, **fields)
+        with self._session.begin() as s:
+            row = PaymentRequestRow(**{**draft.model_dump(mode="python", exclude={"id"}), "status": draft.status.value})
+            s.add(row)
+            s.flush()
+            return _payment(row)
+
+    def set_risk(self, request_id: int, risk: RiskScore) -> None:
+        with self._session.begin() as s:
+            s.merge(PaymentRiskRow(payment_request_id=request_id, **risk.model_dump(mode="json")))
 
     # -- loading ---------------------------------------------------------------
 
@@ -243,7 +383,8 @@ def _insert_all(s: Session, data: Store) -> None:
         return {**model.model_dump(mode="python"), **extra}
 
     s.add_all(CompanyRow(**dumped(c, default_language=c.default_language.value)) for c in data.companies.values())
-    s.add_all(UserRow(**dumped(u, role=u.role.value, language=u.language.value)) for u in data.users.values())
+    s.add_all(UserRow(**dumped(u, role=u.role.value, language=u.language.value), password_hash=data.passwords.get(u.id))
+              for u in data.users.values())
     s.add_all(VendorRow(**dumped(v)) for v in data.vendors.values())
     s.flush()
     requested_by = {vendor_id: user_id for vendor_id, user_id in data.bank_change_requested_by.items()}

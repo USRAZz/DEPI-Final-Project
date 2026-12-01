@@ -1,5 +1,7 @@
 """Records only the api stores. Not shared shapes, so they live here and not in contracts/."""
 
+from datetime import datetime
+
 from pydantic import ConfigDict, Field
 from securefin_contracts import PaymentRequestInfo
 
@@ -13,6 +15,7 @@ class PaymentRecord(PaymentRequestInfo):
 
     bank_account_id: int
     note: str = Field(default="", max_length=500)
+    paid_at: datetime | None = None  # set when the simulated payment runs
 
     def info(self) -> PaymentRequestInfo:
         """What the gateway reads through GET /payments/{id}."""

@@ -86,10 +86,10 @@ class ApiBackend:
         import httpx
         params = {k: v for k, v in (params or {}).items() if v not in (None, "")}
         # The user's own identity, never a service account: the api applies that user's role and company.
-        # Bearer = the JWT once the api has it; X-User-Id = the api's current development login.
+        # Bearer = the user's JWT (the api forwards it); X-User-Id only without one (the api's development login).
         headers = {"Authorization": f"Bearer {ctx.token}"} if ctx.token else {}
-        if ctx.user_id and ctx.user_id != Context.user_id:
-            headers["X-User-Id"] = str(ctx.user_id)
+        if not ctx.token and ctx.user_id and ctx.user_id != Context.user_id:
+            headers["X-User-Id"] = str(ctx.user_id)  # development login only (off on deployments)
         with httpx.Client(transport=self.transport, timeout=15) as client:
             r = client.get(self.base + path, params=params, headers=headers)
         r.raise_for_status()

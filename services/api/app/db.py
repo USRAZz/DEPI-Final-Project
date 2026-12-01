@@ -93,6 +93,7 @@ class UserRow(Base):
     language: Mapped[str] = mapped_column(String(2), default="ar")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(Timestamp)
+    password_hash: Mapped[str | None] = mapped_column(String(255))  # migration 0002; NULL = cannot sign in
 
 
 class VendorRow(Base):
@@ -204,6 +205,7 @@ class PaymentRequestRow(Base):
     status: Mapped[str] = mapped_column(String(30), index=True)
     note: Mapped[str] = mapped_column(String(500), default="")
     created_at: Mapped[datetime] = mapped_column(Timestamp)
+    paid_at: Mapped[datetime | None] = mapped_column(Timestamp)  # migration 0002; set by mark_paid
 
 
 class PaymentRiskRow(Base):

@@ -1,12 +1,17 @@
 import os
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
+from .admin import router as admin_router
 from .assistant import router as assistant_router
+from .auth import router as auth_router
 from .gateway import Gateway, build_gateway
+from .invoices import router as invoices_router
 from .risk_features import internal_router
 from .routes import router
 from .store import DataStore, seeded_store
+from .vendors import router as vendors_router
 
 
 def default_store() -> DataStore:
@@ -22,10 +27,19 @@ def default_store() -> DataStore:
 
 
 def create_app(store: DataStore | None = None, gateway: Gateway | None = None) -> FastAPI:
-    app = FastAPI(title="SecureFin API")
+    app = FastAPI(title="SecureFin API", version="0.2.0")
     app.state.store = store or default_store()
     app.state.gateway = gateway or build_gateway()
+    # The screens call the api through their own origin (/api proxy). CORS only for origins named on purpose.
+    origins = [o.strip() for o in os.environ.get("CORS_ORIGINS", "").split(",") if o.strip()]
+    if origins:
+        app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["*"],
+                           allow_headers=["Authorization", "Content-Type"], allow_credentials=False)
+    app.include_router(auth_router)
     app.include_router(router)
+    app.include_router(invoices_router)
+    app.include_router(vendors_router)
+    app.include_router(admin_router)
     app.include_router(assistant_router)
     app.include_router(internal_router)
     return app

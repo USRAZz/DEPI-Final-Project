@@ -1,0 +1,625 @@
+"""MVP items from the review (27 Nov): JWT sign-in, invoice upload, proposal -> payment request, bank CSV, computed
+dashboard, users and roles, vendor directory and bank changes, audit screens. Every test runs on the in-memory store
+and on SQLite (and on PostgreSQL with TEST_DATABASE_URL), like test_api.py."""
+import csv
+import io
+import time
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+import pytest
+from app import invoices as invoices_module
+from app.main import create_app
+from app.passwords import DEMO_PASSWORD, hash_password, verify_password
+from app.store import (
+    ACC_EGPACK_NEW,
+    ACC_EGPACK_OLD,
+    AMAL,
+    CAIRONET,
+    EGPACK,
+    INV_0412,
+    KARIM,
+    MONA,
+    NILE,
+    OMAR,
+    OUTSIDER,
+    SARA,
+    VIEWER,
+    seeded_store,
+)
+from fastapi.testclient import TestClient
+from jose import jwt
+from securefin_contracts import BankAccountStatus, ExtractResponse, InvoiceData, InvoiceStatus
+from tests.fakes import DownGateway, FakeGateway, sql_store_with_sample_data
+from tests.test_api import POSTGRES_URL
+
+
+@pytest.fixture(params=["memory", "sqlite", pytest.param("postgres", marks=pytest.mark.skipif(
+    not POSTGRES_URL, reason="set TEST_DATABASE_URL to also run on PostgreSQL"))])
+def store(request):
+    if request.param == "memory":
+        return seeded_store()
+    return sql_store_with_sample_data(POSTGRES_URL if request.param == "postgres" else None)
+
+
+@pytest.fixture
+def gateway(store):
+    return FakeGateway(store)
+
+
+@pytest.fixture
+def client(store, gateway):
+    return TestClient(create_app(store=store, gateway=gateway))
+
+
+def login(client, email, password=DEMO_PASSWORD):
+    r = client.post("/auth/login", json={"email": email, "password": password})
+    assert r.status_code == 200, r.text
+    return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+
+def as_user(user_id):
+    return {"X-User-Id": str(user_id)}
+
+
+# ---- passwords ----------------------------------------------------------------------------------------------------
+
+def test_password_hash_round_trip_and_bad_input():
+    stored = hash_password("Abc12345!")
+    assert stored.startswith("pbkdf2_sha256$") and "Abc12345!" not in stored
+    assert verify_password("Abc12345!", stored)
+    assert not verify_password("abc12345!", stored)
+    assert not verify_password("x", None) and not verify_password("x", "garbage") and not verify_password("", stored)
+
+
+# ---- JWT sign-in (item 3) ------------------------------------------------------------------------------------------
+
+class TestLogin:
+    def test_login_returns_a_jwt_with_user_company_and_role(self, client):
+        r = client.post("/auth/login", json={"email": "sara@example.com", "password": DEMO_PASSWORD})
+        assert r.status_code == 200
+        body = r.json()
+        claims = jwt.get_unverified_claims(body["access_token"])
+        assert claims["sub"] == str(SARA) and claims["company_id"] == 1 and claims["role"] == "accountant"
+        assert body["user"]["id"] == SARA and body["token_type"] == "bearer"
+
+    def test_the_token_signs_the_user_in(self, client):
+        assert client.get("/me", headers=login(client, "mona@example.com")).json()["id"] == MONA
+
+    def test_email_is_case_insensitive(self, client):
+        assert client.get("/me", headers=login(client, "  Karim@Example.com ")).json()["id"] == KARIM
+
+    @pytest.mark.parametrize("body", [{"email": "sara@example.com", "password": "wrong-password1"},
+                                      {"email": "nobody@example.com", "password": DEMO_PASSWORD}])
+    def test_wrong_credentials_get_one_message(self, client, body):
+        r = client.post("/auth/login", json=body)
+        assert r.status_code == 401 and r.json()["detail"] == "wrong e-mail or password"
+
+    def test_a_tampered_token_is_refused(self, client):
+        token = login(client, "viewer@example.com")["Authorization"].split()[1]
+        claims = jwt.get_unverified_claims(token)
+        forged = jwt.encode({**claims, "sub": str(KARIM), "role": "admin"}, "guessed-secret", algorithm="HS256")
+        assert client.get("/me", headers={"Authorization": f"Bearer {forged}"}).status_code == 401
+
+    def test_an_expired_token_is_refused(self, client, monkeypatch):
+        from app import auth
+        claims = {"sub": str(SARA), "company_id": 1, "role": "accountant", "iat": 1, "exp": int(time.time()) - 10}
+        token = jwt.encode(claims, auth._secret(), algorithm="HS256")
+        assert client.get("/me", headers={"Authorization": f"Bearer {token}"}).status_code == 401
+
+    def test_the_stored_role_wins_over_the_token(self, client, store):
+        headers = login(client, "omar@example.com")
+        store.update_user(OMAR, role="viewer")
+        assert client.get("/me", headers=headers).json()["role"] == "viewer"
+
+    def test_a_deactivated_user_is_signed_out(self, client, store):
+        headers = login(client, "omar@example.com")
+        store.update_user(OMAR, is_active=False)
+        assert client.get("/me", headers=headers).status_code == 401
+        assert client.post("/auth/login", json={"email": "omar@example.com", "password": DEMO_PASSWORD}).status_code == 401
+
+    def test_not_a_bearer_header_is_refused(self, client):
+        assert client.get("/me", headers={"Authorization": "Basic a2FyaW06eA=="}).status_code == 401
+
+    def test_on_vercel_without_a_secret_login_is_closed(self, client, monkeypatch):
+        monkeypatch.setenv("VERCEL", "1")
+        monkeypatch.delenv("JWT_SECRET", raising=False)
+        r = client.post("/auth/login", json={"email": "sara@example.com", "password": DEMO_PASSWORD})
+        assert r.status_code == 503
+
+    def test_on_vercel_the_dev_login_is_off_but_jwt_works(self, client, monkeypatch):
+        monkeypatch.setenv("VERCEL", "1")
+        monkeypatch.setenv("JWT_SECRET", "s" * 40)
+        monkeypatch.delenv("DEV_LOGIN", raising=False)
+        assert client.get("/me", headers=as_user(KARIM)).status_code == 401
+        assert client.get("/me", headers=login(client, "karim@example.com")).json()["id"] == KARIM
+
+    def test_password_change(self, client):
+        headers = login(client, "sara@example.com")
+        r = client.post("/me/password", headers=headers,
+                        json={"current_password": "nope-nope1", "new_password": "NewPass#2026"})
+        assert r.status_code == 403
+        r = client.post("/me/password", headers=headers,
+                        json={"current_password": DEMO_PASSWORD, "new_password": "NewPass#2026"})
+        assert r.status_code == 204
+        assert client.post("/auth/login", json={"email": "sara@example.com", "password": DEMO_PASSWORD}).status_code == 401
+        login(client, "sara@example.com", "NewPass#2026")
+
+    def test_language_preference_is_saved(self, client):
+        headers = login(client, "sara@example.com")
+        assert client.patch("/me", headers=headers, json={"language": "en"}).json()["language"] == "en"
+        assert client.get("/me", headers=headers).json()["language"] == "en"
+
+
+class TestSignup:
+    BODY = {"company_name": "Nile Foods", "full_name": "Hala Samir", "email": "hala@nilefoods.example",
+            "password": "Strong#Pass1", "language": "en"}
+
+    def test_signup_creates_a_company_and_its_admin(self, client):
+        r = client.post("/auth/signup", json=self.BODY)
+        assert r.status_code == 201
+        headers = {"Authorization": f"Bearer {r.json()['access_token']}"}
+        me = client.get("/me", headers=headers).json()
+        assert me["role"] == "admin" and me["company_id"] not in (1, 2)
+        assert client.get("/company", headers=headers).json()["name"] == "Nile Foods"
+        # a new company sees nothing of the sample company
+        assert client.get("/invoices", headers=headers).json() == []
+        assert client.get("/dashboard", headers=headers).json()["pending_count"] == 0
+
+    def test_same_email_twice_is_refused(self, client):
+        assert client.post("/auth/signup", json=self.BODY).status_code == 201
+        assert client.post("/auth/signup", json=self.BODY).status_code == 409
+        assert client.post("/auth/signup", json={**self.BODY, "email": "sara@example.com"}).status_code == 409
+
+    def test_weak_password_is_refused(self, client):
+        assert client.post("/auth/signup", json={**self.BODY, "password": "12345678"}).status_code == 422
+
+    def test_signup_can_be_closed(self, client, monkeypatch):
+        monkeypatch.setenv("SIGNUP_ENABLED", "0")
+        assert client.post("/auth/signup", json=self.BODY).status_code == 403
+
+
+# ---- users, invitations, roles (item 8) ------------------------------------------------------------------------------
+
+class TestUsers:
+    def test_admin_lists_only_own_company(self, client):
+        ids = {u["id"] for u in client.get("/users", headers=as_user(KARIM)).json()}
+        assert KARIM in ids and OUTSIDER not in ids
+
+    @pytest.mark.parametrize("who", [MONA, SARA, VIEWER])
+    def test_only_admin_manages_users(self, client, who):
+        assert client.get("/users", headers=as_user(who)).status_code == 403
+        assert client.post("/users/invite", headers=as_user(who),
+                           json={"email": "x@example.com", "full_name": "X Y", "role": "viewer"}).status_code == 403
+
+    def test_invite_then_sign_in_with_the_temporary_password(self, client, gateway):
+        r = client.post("/users/invite", headers=as_user(KARIM),
+                        json={"email": "hala@example.com", "full_name": "Hala", "role": "approver"})
+        assert r.status_code == 201
+        body = r.json()
+        assert body["user"]["role"] == "approver" and body["user"]["company_id"] == 1
+        headers = login(client, "hala@example.com", body["temporary_password"])
+        assert client.get("/me", headers=headers).json()["role"] == "approver"
+        assert gateway.events[-1]["action"] == "user_invite"
+
+    def test_invite_with_a_used_email_is_refused(self, client):
+        r = client.post("/users/invite", headers=as_user(KARIM),
+                        json={"email": "mona@example.com", "full_name": "Mona 2", "role": "viewer"})
+        assert r.status_code == 409
+
+    def test_change_role_and_deactivate(self, client):
+        assert client.patch(f"/users/{VIEWER}", headers=as_user(KARIM), json={"role": "accountant"}).json()["role"] \
+            == "accountant"
+        assert client.patch(f"/users/{VIEWER}", headers=as_user(KARIM), json={"is_active": False}).json()["is_active"] \
+            is False
+        assert client.get("/me", headers=as_user(VIEWER)).status_code == 401
+
+    def test_admin_cannot_demote_self_or_touch_other_companies(self, client):
+        assert client.patch(f"/users/{KARIM}", headers=as_user(KARIM), json={"role": "viewer"}).status_code == 403
+        assert client.patch(f"/users/{OUTSIDER}", headers=as_user(KARIM), json={"role": "viewer"}).status_code == 404
+
+
+# ---- invoice upload (item 1) ---------------------------------------------------------------------------------------
+
+PDF = b"%PDF-1.4 sample invoice bytes"
+
+
+def extracted(status="VALIDATED", issues=(), vendor="Cairo Net", number="CN-77", amount="1900.00", iban=None):
+    data = InvoiceData(vendor=vendor, invoice_no=number, date="2026-11-20", amount=Decimal(amount), iban=iban,
+                       field_confidence={"vendor": 0.95, "amount": 0.9})
+    return ExtractResponse(status=status, data=data, issue_codes=list(issues), ocr_confidence=0.91, category="it")
+
+
+@pytest.fixture
+def extractor(monkeypatch):
+    """Replaces the HTTP call to services/extractor; set .answer to what it should return (None = down)."""
+    class Fake:
+        answer = extracted()
+        calls = 0
+
+    def fake(body, suffix, content_type):
+        Fake.calls += 1
+        return Fake.answer
+
+    monkeypatch.setattr(invoices_module, "_extract", fake)
+    return Fake
+
+
+def upload(client, headers, content=PDF, name="invoice.pdf", **form):
+    return client.post("/v1/invoices/upload", headers=headers, files={"file": (name, content, "application/pdf")},
+                       data=form)
+
+
+class TestUpload:
+    def test_upload_stores_the_extractor_result(self, client, extractor, gateway):
+        r = upload(client, as_user(SARA))
+        assert r.status_code == 201, r.text
+        inv = r.json()["invoice"]
+        assert inv["status"] == "VALIDATED" and inv["vendor_id"] == CAIRONET and inv["category"] == "it"
+        assert inv["fields"]["invoice_no"] == "CN-77" and inv["ocr_confidence"] == 0.91
+        assert inv["file_sha256"] and inv["source"] == "upload" and inv["uploaded_by"] == SARA
+        assert r.json()["vendor"]["name"] == "Cairo Net"
+        assert gateway.events[-1]["action"] == "invoice_upload"
+
+    def test_same_file_twice_is_refused(self, client, extractor):
+        first = upload(client, as_user(SARA)).json()["invoice"]["id"]
+        r = upload(client, as_user(KARIM), name="again.pdf")
+        assert r.status_code == 409 and r.json()["detail"]["invoice_id"] == first
+        assert extractor.calls == 1  # refused before the extractor runs
+
+    def test_same_file_in_another_company_is_fine(self, client, extractor):
+        assert upload(client, as_user(SARA)).status_code == 201
+        assert upload(client, as_user(OUTSIDER)).status_code == 201
+
+    def test_hidden_instructions_keep_it_in_review(self, client, extractor):
+        extractor.answer = extracted(status="VALIDATED", issues=["SUSPICIOUS_INSTRUCTIONS"])
+        inv = upload(client, as_user(SARA)).json()["invoice"]
+        assert inv["status"] == "NEEDS-REVIEW" and "SUSPICIOUS_INSTRUCTIONS" in inv["extraction_issues"]
+
+    def test_extractor_down_keeps_the_file_for_a_person(self, client, extractor):
+        extractor.answer = None
+        inv = upload(client, as_user(SARA)).json()["invoice"]
+        assert inv["status"] == "NEEDS-REVIEW" and inv["extraction_issues"] == ["EXTRACTOR_UNAVAILABLE"]
+
+    def test_same_vendor_and_number_is_flagged_as_duplicate(self, client, extractor):
+        extractor.answer = extracted(vendor="Nile Paper", number="INV-2026-0412", amount="15400.00")
+        inv = upload(client, as_user(SARA)).json()["invoice"]
+        assert inv["status"] == "FLAGGED" and inv["duplicate_of"] == INV_0412
+        assert "POSSIBLE_DUPLICATE" in inv["extraction_issues"]
+
+    def test_an_iban_that_is_not_the_vendors_is_flagged(self, client, extractor):
+        extractor.answer = extracted(vendor="Nile Paper", number="NP-1", iban="EG630003000000000000555000111")
+        inv = upload(client, as_user(SARA)).json()["invoice"]
+        assert inv["status"] == "FLAGGED" and "BANK_ACCOUNT_MISMATCH" in inv["extraction_issues"]
+
+    def test_unknown_vendor_is_noted(self, client, extractor):
+        extractor.answer = extracted(vendor="Someone New Ltd")
+        inv = upload(client, as_user(SARA)).json()["invoice"]
+        assert inv["vendor_id"] is None and "UNKNOWN_VENDOR" in inv["extraction_issues"]
+
+    @pytest.mark.parametrize("who", [VIEWER, MONA])
+    def test_viewer_and_approver_cannot_upload(self, client, extractor, who):
+        assert upload(client, as_user(who)).status_code == 403
+
+    def test_anonymous_cannot_upload(self, client, extractor):
+        assert upload(client, {}).status_code == 401
+
+    @pytest.mark.parametrize(("name", "content", "code"), [("x.exe", PDF, 415), ("x.pdf", b"", 422)])
+    def test_bad_files_are_refused(self, client, extractor, name, content, code):
+        assert upload(client, as_user(SARA), content=content, name=name).status_code == code
+
+    def test_n8n_uploads_with_its_own_token_only_here(self, client, extractor, monkeypatch):
+        monkeypatch.setenv("N8N_INTAKE_TOKEN", "n8n-intake-token-for-tests-000000")
+        headers = {"X-Service-Token": "n8n-intake-token-for-tests-000000", "X-Company-Id": "1"}
+        import hashlib
+        r = upload(client, headers, source="email", sender="billing@cairo.net", sha256=hashlib.sha256(PDF).hexdigest())
+        assert r.status_code == 201, r.text
+        assert r.json()["invoice"]["source"] == "email" and r.json()["invoice"]["uploaded_by"] is None
+        # the intake token opens nothing else
+        assert client.get("/invoices", headers=headers).status_code == 401
+        assert upload(client, {**headers, "X-Service-Token": "wrong"}, content=b"%PDF other").status_code == 401
+        assert upload(client, {**headers, "X-Company-Id": "999"}, content=b"%PDF other").status_code == 422
+
+    def test_n8n_token_unset_means_closed(self, client, extractor, monkeypatch):
+        monkeypatch.delenv("N8N_INTAKE_TOKEN", raising=False)
+        assert upload(client, {"X-Service-Token": "", "X-Company-Id": "1"}).status_code == 401
+
+    def test_wrong_sha256_from_n8n_is_refused(self, client, extractor):
+        assert upload(client, as_user(SARA), sha256="0" * 64).status_code == 422
+
+
+class TestInvoiceReview:
+    def test_view_shows_vendor_and_duplicate(self, client):
+        body = client.get(f"/invoices/{INV_0412}/view", headers=as_user(SARA)).json()
+        assert body["vendor"]["name"] == "Nile Paper" and body["duplicate_of_invoice"]["id"] == 371
+
+    def test_a_duplicate_cannot_be_validated_without_saying_so(self, client):
+        r = client.post(f"/invoices/{INV_0412}/review", headers=as_user(SARA), json={"action": "validate"})
+        assert r.status_code == 409
+
+    def test_not_duplicate_validates_it(self, client, gateway):
+        r = client.post(f"/invoices/{INV_0412}/review", headers=as_user(SARA), json={"action": "not_duplicate"})
+        assert r.status_code == 200
+        assert r.json()["invoice"]["status"] == "VALIDATED" and r.json()["invoice"]["duplicate_of"] is None
+        assert gateway.events[-1]["action"] == "invoice_review"
+
+    def test_corrections_are_stored_with_full_confidence(self, client, extractor):
+        extractor.answer = extracted(issues=["SUSPICIOUS_INSTRUCTIONS"])
+        inv = upload(client, as_user(SARA)).json()["invoice"]
+        r = client.post(f"/invoices/{inv['id']}/review", headers=as_user(KARIM),
+                        json={"action": "validate", "fields": {"amount": "1850.00"}})
+        assert r.status_code == 200
+        fields = r.json()["invoice"]["fields"]
+        assert fields["amount"] == "1850.00" and fields["field_confidence"]["amount"] == 1.0
+
+    def test_reject(self, client):
+        r = client.post(f"/invoices/{INV_0412}/review", headers=as_user(SARA), json={"action": "reject"})
+        assert r.json()["invoice"]["status"] == "REJECTED"
+
+    def test_viewer_cannot_review(self, client):
+        assert client.post(f"/invoices/{INV_0412}/review", headers=as_user(VIEWER),
+                           json={"action": "reject"}).status_code == 403
+
+
+# ---- proposal -> payment request (item 2) -----------------------------------------------------------------------------
+
+def proposal(invoice_id, vendor_id, amount, currency="EGP"):
+    return {"tool": "create_payment_request", "rationale": "monthly internet",
+            "params": {"invoice_id": invoice_id, "vendor_id": vendor_id, "amount": amount, "currency": currency}}
+
+
+@pytest.fixture
+def new_invoice(client, extractor):
+    """A fresh VALIDATED Cairo Net invoice of 1,900 EGP."""
+    return upload(client, as_user(SARA), content=b"%PDF new cairo net").json()["invoice"]["id"]
+
+
+class TestPropose:
+    def test_creates_a_real_request_on_the_verified_account(self, client, gateway, store, new_invoice):
+        r = client.post("/payments/propose", headers=as_user(SARA), json=proposal(new_invoice, CAIRONET, "1900"))
+        assert r.status_code == 201, r.text
+        body = r.json()
+        assert body["decision"]["decision"] == "PENDING_APPROVAL"
+        pr = body["payment_request"]
+        assert pr["request"]["status"] == "PENDING_APPROVAL" and pr["request"]["creator_id"] == SARA
+        assert pr["account"]["status"] == "verified" and pr["account"]["vendor_id"] == CAIRONET
+        assert pr["risk"]["score"] == 10
+        assert store.invoice_by_id(new_invoice).status == InvoiceStatus.PENDING_APPROVAL
+        sent = gateway.sent[-1]
+        assert sent.user_id == SARA and sent.role.value == "accountant" and sent.company_id == 1
+
+    def test_each_proposal_has_its_own_request_id(self, client, gateway, extractor):
+        ids = []
+        for i in range(2):
+            inv = upload(client, as_user(SARA), content=f"%PDF {i}".encode()).json()["invoice"]["id"]
+            client.post("/payments/propose", headers=as_user(SARA), json=proposal(inv, CAIRONET, "1900"))
+            ids.append(gateway.sent[-1].request_id)
+        assert len(set(ids)) == 2 and all(len(i) == 36 for i in ids)
+
+    def test_block_stores_nothing_and_returns_the_reasons(self, client, store, new_invoice):
+        before = len(store.company_requests(1))
+        r = client.post("/payments/propose", headers=as_user(VIEWER), json=proposal(new_invoice, CAIRONET, "1900"))
+        assert r.status_code == 403 and "may not call" in r.json()["detail"][0]
+        assert len(store.company_requests(1)) == before
+
+    def test_gateway_down_blocks(self, store, new_invoice):
+        c = TestClient(create_app(store=store, gateway=DownGateway()))
+        r = c.post("/payments/propose", headers=as_user(SARA), json=proposal(new_invoice, CAIRONET, "1900"))
+        assert r.status_code == 403 and "gateway unavailable" in r.json()["detail"][0]
+
+    def test_invoice_of_another_vendor_is_refused(self, client, new_invoice):
+        r = client.post("/payments/propose", headers=as_user(SARA), json=proposal(new_invoice, AMAL, "1900"))
+        assert r.status_code == 409
+
+    def test_more_than_the_invoice_is_refused(self, client, new_invoice):
+        r = client.post("/payments/propose", headers=as_user(SARA), json=proposal(new_invoice, CAIRONET, "19000"))
+        assert r.status_code == 409
+
+    def test_second_request_for_the_same_invoice_is_refused(self, client, new_invoice):
+        assert client.post("/payments/propose", headers=as_user(SARA),
+                           json=proposal(new_invoice, CAIRONET, "1900")).status_code == 201
+        assert client.post("/payments/propose", headers=as_user(KARIM),
+                           json=proposal(new_invoice, CAIRONET, "1900")).status_code == 409
+
+    def test_invoice_in_review_cannot_be_paid(self, client, extractor):
+        extractor.answer = extracted(issues=["SUSPICIOUS_INSTRUCTIONS"])
+        inv = upload(client, as_user(SARA)).json()["invoice"]["id"]
+        assert client.post("/payments/propose", headers=as_user(SARA),
+                           json=proposal(inv, CAIRONET, "1900")).status_code == 409
+
+    def test_another_companys_invoice_is_not_found(self, client, new_invoice):
+        assert client.post("/payments/propose", headers=as_user(OUTSIDER),
+                           json=proposal(new_invoice, CAIRONET, "1900")).status_code == 404
+
+    def test_unknown_tool_or_bad_params(self, client, new_invoice):
+        assert client.post("/payments/propose", headers=as_user(SARA),
+                           json={"tool": "get_invoices", "params": {}}).status_code == 422
+        assert client.post("/payments/propose", headers=as_user(SARA),
+                           json={"tool": "create_payment_request", "params": {"invoice_id": 1}}).status_code == 422
+        # an IBAN in the proposal is not a parameter at all
+        bad = proposal(new_invoice, CAIRONET, "1900")
+        bad["params"]["iban"] = "EG630003000000000000555000111"
+        assert client.post("/payments/propose", headers=as_user(SARA), json=bad).status_code == 422
+
+    def test_list_payment_requests(self, client):
+        rows = client.get("/payment-requests", headers=as_user(VIEWER)).json()
+        assert {r["request"]["id"] for r in rows} >= {187, 188, 189, 190, 180, 181, 182}
+        pending = client.get("/payment-requests", params={"status": "pending_approval"}, headers=as_user(VIEWER)).json()
+        assert {r["request"]["id"] for r in pending} == {187, 188, 189, 190}
+
+
+# ---- full cycle: upload -> propose -> approve -> execute -> bank file (items 1, 2, 4, 5, 7, 10) ----------------------
+
+def test_full_cycle_from_upload_to_bank_file(client, gateway, extractor):
+    sara, mona, karim = login(client, "sara@example.com"), login(client, "mona@example.com"), \
+        login(client, "karim@example.com")
+    before = client.get("/dashboard", headers=karim).json()
+
+    extractor.answer = extracted(vendor="Al Amal Transport", number="AT-900", amount="12500.00")
+    inv = upload(client, sara, content=b"%PDF al amal").json()["invoice"]
+    assert inv["status"] == "VALIDATED"
+    pr = client.post("/payments/propose", headers=sara, json=proposal(inv["id"], AMAL, "12500")).json()
+    pr_id = pr["payment_request"]["request"]["id"]
+    assert pr["payment_request"]["approval"]["approvals_required"] == 2  # above the dual-approval limit
+
+    # maker-checker: the creator cannot approve
+    assert client.post(f"/payment-requests/{pr_id}/approvals", headers=sara, json={"approved": True}).status_code == 403
+    one = client.post(f"/payment-requests/{pr_id}/approvals", headers=mona, json={"approved": True}).json()
+    assert one["approval"]["approvals_received"] == 1
+    assert client.post(f"/payment-requests/{pr_id}/execute", headers=sara).status_code == 409  # one is not enough
+    two = client.post(f"/payment-requests/{pr_id}/approvals", headers=karim, json={"approved": True}).json()
+    assert two["approval"]["status"] == "APPROVED"
+
+    approved_csv = client.get("/payments/export.csv", params={"status": "approved"}, headers=sara)
+    assert f"PR-{pr_id:04d}" in approved_csv.text
+
+    paid = client.post(f"/payment-requests/{pr_id}/execute", headers=sara).json()
+    assert paid["executed"] is True and paid["request"]["paid_at"]
+    assert client.get(f"/invoices/{inv['id']}", headers=sara).json()["status"] == "PAID_SIMULATED"
+
+    after = client.get("/dashboard", headers=karim).json()
+    assert Decimal(after["month_spend"]["amount"]) - Decimal(before["month_spend"]["amount"]) == Decimal("12500")
+    assert after["invoices_paid"] == before["invoices_paid"] + 1
+
+    r = client.get("/payments/export.csv", headers=sara)
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
+    rows = list(csv.DictReader(io.StringIO(r.text.lstrip("﻿"))))
+    row = next(x for x in rows if x["payment_request_id"] == str(pr_id))
+    assert row["vendor"] == "Al Amal Transport" and row["iban"] == "EG450019000500000000099112233"
+    assert row["amount"] == "12500.00" and row["reference"] == f"PR-{pr_id:04d}"
+    assert gateway.events[-1]["action"] == "payments_export"
+    assert any(t["payment_request_id"] == pr_id for t in client.get("/transactions", headers=sara).json())
+
+
+class TestExport:
+    @pytest.mark.parametrize("who", [VIEWER, MONA])
+    def test_only_accountant_and_admin(self, client, who):
+        assert client.get("/payments/export.csv", headers=as_user(who)).status_code == 403
+
+    def test_paid_sample_rows_and_audit_entry(self, client, gateway):
+        r = client.get("/payments/export.csv", headers=as_user(KARIM))
+        rows = list(csv.DictReader(io.StringIO(r.text.lstrip("﻿"))))
+        assert {x["payment_request_id"] for x in rows} == {"180", "181", "182"}
+        event = gateway.events[-1]
+        assert event["action"] == "payments_export" and event["parameters"]["count"] == 3
+
+    def test_no_audit_no_export(self, store):
+        c = TestClient(create_app(store=store, gateway=DownGateway()))
+        assert c.get("/payments/export.csv", headers=as_user(KARIM)).status_code == 503
+
+    def test_other_company_exports_nothing_of_ours(self, client):
+        r = client.get("/payments/export.csv", headers=as_user(OUTSIDER))
+        assert list(csv.DictReader(io.StringIO(r.text.lstrip("﻿")))) == []
+
+    def test_bad_status_param(self, client):
+        assert client.get("/payments/export.csv", params={"status": "all"}, headers=as_user(KARIM)).status_code == 422
+
+
+# ---- vendor directory and bank change (item 9) ------------------------------------------------------------------------
+
+class TestVendors:
+    def test_directory(self, client):
+        rows = client.get("/vendors", headers=as_user(VIEWER)).json()
+        egpack = next(v for v in rows if v["vendor"]["id"] == EGPACK)
+        assert egpack["pending_change"] is True and len(egpack["accounts"]) == 2
+        nile = next(v for v in rows if v["vendor"]["id"] == NILE)
+        assert nile["paid_total"]["amount"] == "15400.00"
+
+    def test_create_vendor_with_account_starts_on_hold(self, client, gateway):
+        r = client.post("/vendors", headers=as_user(SARA),
+                        json={"name": "Delta Print", "bank_name": "CIB", "iban": "EG380019000500000000263180002"})
+        assert r.status_code == 201, r.text
+        assert r.json()["accounts"][0]["status"] == "on_hold" and r.json()["pending_change"] is True
+        assert client.post("/vendors", headers=as_user(SARA), json={"name": "delta print"}).status_code == 409
+
+    def test_bad_iban_is_refused(self, client):
+        r = client.post(f"/vendors/{NILE}/bank-accounts", headers=as_user(SARA),
+                        json={"bank_name": "CIB", "iban": "EG000000000000000000000000000"})
+        assert r.status_code == 422
+
+    def test_change_request_then_second_person_confirms_after_the_hold(self, client, store, monkeypatch):
+        r = client.post(f"/vendors/{NILE}/bank-accounts", headers=as_user(SARA),
+                        json={"bank_name": "CIB", "iban": "EG630003000000000000555000111", "reason": "letter"})
+        assert r.status_code == 201 and r.json()["proposed"]["status"] == "on_hold"
+        assert client.post(f"/vendors/{NILE}/bank-accounts", headers=as_user(SARA),
+                           json={"bank_name": "CIB", "iban": "EG630003000000000000555000111"}).status_code == 409
+        checks = {"checks": {"calledKnownNumber": True, "voiceConfirmed": True, "bankLetter": True}}
+        # still on hold
+        assert client.post(f"/vendors/{NILE}/bank-change/confirm", headers=as_user(MONA), json=checks).status_code == 409
+
+    def test_confirm_rules(self, client, store, gateway):
+        checks = {"checks": {"calledKnownNumber": True, "voiceConfirmed": True, "bankLetter": True}}
+        # the sample change (Egyptian Packaging) was asked by Omar; its hold ended on 4 Nov
+        assert client.post(f"/vendors/{EGPACK}/bank-change/confirm", headers=as_user(SARA),
+                           json=checks).status_code == 403  # accountant
+        assert client.post(f"/vendors/{EGPACK}/bank-change/confirm", headers=as_user(MONA),
+                           json={"checks": {"calledKnownNumber": True}}).status_code == 422
+        r = client.post(f"/vendors/{EGPACK}/bank-change/confirm", headers=as_user(MONA), json=checks)
+        assert r.status_code == 200, r.text
+        assert r.json()["current"]["id"] == ACC_EGPACK_NEW and r.json()["proposed"] is None
+        assert store.bank_account(ACC_EGPACK_OLD, 1).status == BankAccountStatus.REJECTED
+        assert store.bank_account(ACC_EGPACK_NEW, 1).verified_by == MONA
+        assert gateway.events[-1]["action"] == "bank_change_confirm"
+
+    def test_requester_cannot_confirm_own_change(self, client, store, monkeypatch):
+        monkeypatch.setenv("VENDOR_CHANGE_HOLD_HOURS", "0")
+        client.post(f"/vendors/{CAIRONET}/bank-accounts", headers=as_user(KARIM),
+                    json={"bank_name": "NBE", "iban": "EG630003000000000000555000111"})
+        checks = {"checks": {"calledKnownNumber": True, "voiceConfirmed": True, "bankLetter": True}}
+        assert client.post(f"/vendors/{CAIRONET}/bank-change/confirm", headers=as_user(KARIM),
+                           json=checks).status_code == 403
+        assert client.post(f"/vendors/{CAIRONET}/bank-change/confirm", headers=as_user(MONA),
+                           json=checks).status_code == 200
+
+    def test_reject(self, client, store):
+        r = client.post(f"/vendors/{EGPACK}/bank-change/reject", headers=as_user(MONA), json={"reason": "fake letter"})
+        assert r.status_code == 200 and r.json()["proposed"] is None
+        assert store.bank_account(ACC_EGPACK_NEW, 1).status == BankAccountStatus.REJECTED
+        assert client.post(f"/vendors/{EGPACK}/bank-change/reject", headers=as_user(MONA), json={}).status_code == 409
+
+
+# ---- dashboard (item 7) and audit screens ----------------------------------------------------------------------------
+
+def test_dashboard_alerts_come_from_the_data(client):
+    body = client.get("/dashboard", headers=as_user(KARIM)).json()
+    assert {"kind": "invoice", "id": INV_0412} == {k: next(a for a in body["alerts"] if a["kind"] == "invoice")[k]
+                                                   for k in ("kind", "id")}
+    assert next(a for a in body["alerts"] if a["kind"] == "bank_change")["id"] == EGPACK
+    assert body["paid_last_months"][-1]["month"] == datetime.now(UTC).strftime("%Y-%m")
+
+
+def test_audit_and_security_summary(client, gateway):
+    client.get("/payments/export.csv", headers=as_user(KARIM))
+    audit = client.get("/audit", headers=as_user(MONA)).json()
+    assert audit["total"] == 1 and audit["entries"][0]["action"] == "payments_export"
+    assert client.get("/audit", headers=as_user(VIEWER)).status_code == 403
+    summary = client.get("/security/summary", headers=as_user(VIEWER)).json()
+    assert summary["chain_ok"] is True and summary["actions"] == {"payments_export": 1}
+
+
+def test_audit_unavailable(store):
+    c = TestClient(create_app(store=store, gateway=DownGateway()))
+    assert c.get("/audit", headers=as_user(KARIM)).status_code == 503
+
+
+def test_chat_forwards_the_users_token_to_the_agent(client, monkeypatch):
+    import httpx
+    from app import assistant
+
+    seen = {}
+
+    def fake_post(url, json, headers, timeout):
+        seen.update(headers)
+        return httpx.Response(200, json={"answer": "ok", "proposed_actions": [], "alerts": [], "sources": []})
+
+    monkeypatch.setattr(assistant.httpx, "post", fake_post)
+    headers = login(client, "sara@example.com")
+    assert client.post("/chat", headers=headers, json={"message": "hi"}).status_code == 200
+    assert seen["Authorization"] == headers["Authorization"] and seen["X-User-Id"] == str(SARA)
+
+
+def test_hold_until_is_in_the_future_for_a_new_change(client):
+    r = client.post(f"/vendors/{AMAL}/bank-accounts", headers=as_user(SARA),
+                    json={"bank_name": "CIB", "iban": "EG630003000000000000555000111"})
+    hold = datetime.fromisoformat(r.json()["proposed"]["hold_until"].replace("Z", "+00:00"))
+    assert timedelta(hours=47) < hold - datetime.now(UTC) <= timedelta(hours=48)

@@ -247,3 +247,45 @@ def audit_verify(req: AuditVerifyRequest, x_service_token: str | None = Header(d
     return {"ok": broken is None, "company_id": req.company_id, "entries": len(entries),
             "first_broken_index": broken, "first_broken_id": None if broken is None else entries[broken].id,
             "head_hash": entries[-1].entry_hash if entries else None}
+
+
+# ---- audit log for the api: events the gateway did not decide itself, and the screens' read ----------------------
+
+API_EVENTS = {"payments_export", "invoice_upload", "invoice_review", "bank_change_request", "bank_change_confirm",
+              "bank_change_reject", "vendor_create", "user_invite", "user_update", "payment_proposal"}
+
+
+class ApiAuditEvent(BaseModel):
+    company_id: int = Field(gt=0)
+    user_id: int | None = Field(default=None, gt=0)
+    action: str = Field(max_length=100)
+    result: str = Field(default="", max_length=500)
+    parameters: dict = Field(default_factory=dict)  # masked by the api (no IBANs, no free text)
+
+
+@app.post("/v1/audit/events", dependencies=[Depends(require_service_token)])
+def audit_event(req: ApiAuditEvent) -> dict:
+    """The api records what it did on its own (exports, uploads, bank changes, user changes) into the same chain.
+    Only a fixed list of actions is accepted, so the caller cannot write entries that look like gateway decisions."""
+    if req.action not in API_EVENTS:
+        raise HTTPException(status_code=422, detail=[f"unknown audit action: {req.action}"])
+    try:
+        entry = AUDIT_LOG.append(AuditEvent(user_id=req.user_id, company_id=req.company_id, action=req.action,
+                                            decision=None, result=req.result[:500] or "ok", parameters=req.parameters,
+                                            source_service="api"))
+    except Exception:
+        log.exception("audit event failed")
+        raise HTTPException(status_code=503, detail=["audit log unavailable: nothing recorded"]) from None
+    return {"id": entry.id, "entry_hash": entry.entry_hash}
+
+
+@app.get("/v1/audit/entries", dependencies=[Depends(require_service_token)])
+def audit_entries(company_id: int, limit: int = 200) -> dict:
+    """One company's entries, newest first, with the chain check over all of them (read-only)."""
+    limit = max(1, min(limit, 1000))
+    entries = AUDIT_LOG.entries(company_id)
+    broken = first_broken(entries)
+    return {"company_id": company_id, "total": len(entries), "chain_ok": broken is None,
+            "first_broken_id": None if broken is None else entries[broken].id,
+            "head_hash": entries[-1].entry_hash if entries else None,
+            "entries": [e.model_dump(mode="json") for e in reversed(entries[-limit:])]}
