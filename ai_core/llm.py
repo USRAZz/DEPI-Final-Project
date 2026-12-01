@@ -64,6 +64,15 @@ def _is_quota(e: Exception) -> bool:
     return isinstance(e, APIStatusError) and e.status_code in (402, 429)
 
 
+def _is_bad_output(e: Exception) -> bool:
+    """400 because the model's own output was unusable (Groq: json_validate_failed, tool-call "Parsing failed" with a
+    failed_generation). Another model may well answer: worth the next fallback. Not a quota: nothing is marked."""
+    if not isinstance(e, APIStatusError) or e.status_code != 400:
+        return False
+    m = str(e).lower()
+    return "failed_generation" in m or "failed to validate json" in m or "json_validate_failed" in m
+
+
 def _duration(text: str) -> float | None:
     """Groq style '2m59.56s', '7.66s', '1h2m', '250ms' -> seconds."""
     parts = _DURATION.findall(text or "")
@@ -260,9 +269,13 @@ class LLM:
         try:
             return self._chat_here(messages, json_mode=json_mode, budget=budget)
         except APIStatusError as e:
-            if not self.fallbacks or not _is_quota(e):
+            if not self.fallbacks or not (_is_quota(e) or _is_bad_output(e)):
                 raise
-            _mark_used_up(self.quota_key, e)
+            if _is_quota(e):
+                _mark_used_up(self.quota_key, e)
+            else:
+                log.warning("%s produced output the provider rejected (%s); trying the next model",
+                            self.quota_key, str(e)[:120])
             return self._chat_fallback(messages, json_mode, budget, e)
 
     def _chat_fallback(self, messages, json_mode, budget, error):
@@ -273,6 +286,9 @@ class LLM:
             try:
                 text = fb._chat_here(messages, json_mode=json_mode, budget=budget)
             except APIStatusError as e:
+                if _is_bad_output(e):
+                    error = e
+                    continue
                 if not _is_quota(e):
                     raise
                 _mark_used_up(fb.quota_key, e)

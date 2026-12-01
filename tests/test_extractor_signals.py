@@ -272,3 +272,37 @@ def test_vision_ocr_is_refused_unless_allowed(monkeypatch):
     monkeypatch.delenv("OCR_VISION_ALLOW_UNMASKED", raising=False)
     with pytest.raises(RuntimeError, match="OCR_VISION_ALLOW_UNMASKED"):
         ocr._vision(Image.new("RGB", (40, 40), "white"))
+
+
+def test_output_the_provider_rejects_goes_to_the_next_model(monkeypatch):
+    """Groq's 400 json_validate_failed is the model's fault, not the request's: the fallback model answers."""
+    from types import SimpleNamespace
+
+    import httpx
+    from openai import BadRequestError
+
+    from ai_core import llm as llm_mod
+    from ai_core.llm import LLM
+
+    monkeypatch.setenv("GROQ_API_KEY", "k")
+    first, second = LLM("groq", "model-a"), LLM("groq", "model-b")
+    first.fallbacks = [second]
+    rejected = BadRequestError("Error code: 400 - Failed to validate JSON. See 'failed_generation'",
+                               response=httpx.Response(400, request=httpx.Request("POST", "http://x")), body=None)
+
+    def refuse(kw):
+        raise rejected
+
+    def answer(kw):
+        return SimpleNamespace(model="model-b", choices=[SimpleNamespace(
+            message=SimpleNamespace(content='{"a": 1}'), finish_reason="stop")])
+    monkeypatch.setattr(first, "_create", refuse)
+    monkeypatch.setattr(second, "_create", answer)
+    assert first.chat([{"role": "user", "content": "x"}], json_mode=True) == '{"a": 1}'
+    assert llm_mod._quota_until.get(first.quota_key, 0) == 0  # not marked as out of quota
+    first.fallbacks = []
+    try:
+        first.chat([{"role": "user", "content": "x"}])
+        raise AssertionError("expected the 400 without a fallback")
+    except BadRequestError:
+        pass
