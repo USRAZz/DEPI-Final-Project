@@ -51,8 +51,9 @@ frontend build.
 python -m venv .venv; .venv\Scripts\activate
 pip install -e contracts -r services/api/requirements-dev.txt -r services/gateway/requirements-dev.txt `
   -r services/risk/requirements-dev.txt -r services/agent/requirements-dev.txt -r services/extractor/requirements-dev.txt
-python scripts/dev_stack.py          # the five services on 8000-8004, wired like docker-compose (--memory: no database)
-cd frontend; npm install; npm run dev   # http://localhost:5173
+cd frontend; npm install; cd ..      # once
+python scripts/dev_stack.py          # services 8000-8004 + screens on http://localhost:5173, one terminal, Ctrl+C stops all
+                                     # (--memory: no database; --no-frontend: services only)
 python scripts/e2e_smoke.py          # upload -> gateway -> 2 HMAC approvals -> execute-check -> bank CSV -> audit (30 checks)
 ```
 
