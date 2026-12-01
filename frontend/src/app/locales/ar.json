@@ -66,5 +66,8 @@
   "issue.IBAN_CHECKSUM_INVALID": "رقم الـ IBAN غلط",
   "issue.LOW_CATEGORY_CONFIDENCE": "التصنيف مش أكيد",
   "issue.CATEGORIZATION_FAILED": "التصنيف مانجحش",
-  "issue.SCHEMA_INVALID": "البيانات المقروءة مش مكتملة"
+  "issue.SCHEMA_INVALID": "البيانات المقروءة مش مكتملة",
+  "issue.ETA_NOT_VALID": "الفاتورة الإلكترونية مش صالحة في منظومة الضرائب",
+  "issue.ETA_NOT_ADDRESSED_TO_COMPANY": "الفاتورة الإلكترونية دي متوجهة لشركة تانية",
+  "issue.ETA_NOT_AN_INVOICE": "المستند ده من منظومة الضرائب مش فاتورة"
 }

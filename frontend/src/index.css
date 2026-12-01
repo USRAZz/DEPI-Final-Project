@@ -1377,3 +1377,7 @@ a.alert:hover {
     display: none !important;
   }
 }
+
+.block {
+  display: block;
+}

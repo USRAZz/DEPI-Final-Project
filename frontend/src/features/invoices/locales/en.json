@@ -5,7 +5,7 @@
   "upload.button": "Upload invoice",
   "upload.title": "Upload an invoice",
   "upload.drop": "Drop the invoice here",
-  "upload.hint": "PDF or image, up to 10 MB. The reader is quarantined and has no permissions.",
+  "upload.hint": "PDF or image, up to 10 MB, or an Egyptian e-invoice (ETA) .json file. The reader is quarantined and has no permissions.",
   "upload.choose": "Choose a file",
   "upload.reading": "Reading the invoice…",
   "upload.done": "Invoice {{id}} recorded",
@@ -22,5 +22,7 @@
   "col.date": "Date",
   "col.amount": "Total",
   "col.status": "Status",
-  "col.issues": "Notes"
+  "col.issues": "Notes",
+  "upload.etaBadJson": "The .json file is not valid JSON.",
+  "upload.etaFailed": "E-invoice {{n}} was not imported: {{why}}"
 }

@@ -46,15 +46,24 @@ class _Page:
 
 
 def render(*, vendor: str, invoice_no: str, invoice_date: date, total: Decimal, buyer: str,
-           description: str = "Goods and services", iban: str | None = None, currency: str = "EGP") -> bytes:
-    """The invoice as PDF bytes. `total` includes 14% VAT (the split is computed from it)."""
+           description: str = "Goods and services", iban: str | None = None, currency: str = "EGP",
+           items: list[tuple[str, Decimal, Decimal]] | None = None, tax: Decimal | None = None,
+           title: str = "TAX INVOICE", notes: list[str] | None = None,
+           footer: str = "Sample invoice for the SecureFin demo. Not a real document.") -> bytes:
+    """The invoice as PDF bytes. Without `tax`, `total` includes 14% VAT (the split is computed from it).
+    `items` = (description, quantity, unit price) rows; without them one row carries the subtotal."""
     total = Decimal(total).quantize(CENT)
-    subtotal = (total / (1 + VAT)).quantize(CENT, ROUND_HALF_UP)
-    tax = total - subtotal
+    if tax is None:
+        subtotal = (total / (1 + VAT)).quantize(CENT, ROUND_HALF_UP)
+        tax = total - subtotal
+    else:
+        tax = Decimal(tax).quantize(CENT)
+        subtotal = total - tax
+    rows = [(d, Decimal(q), Decimal(u)) for d, q, u in items] if items else [(description, Decimal(1), subtotal)]
     p = _Page()
     p.rect(0, H - 90, W, 90, (0.07, 0.36, 0.30))
     p.text(40, H - 52, vendor, size=20, bold=True, gray=1)
-    p.text(W - 40, H - 52, "TAX INVOICE", size=14, bold=True, gray=1, right=True)
+    p.text(W - 40, H - 52, title, size=14, bold=True, gray=1, right=True)
 
     y = H - 140
     for label, value in [("Invoice number", invoice_no), ("Invoice date", invoice_date.isoformat()),
@@ -71,15 +80,19 @@ def render(*, vendor: str, invoice_no: str, invoice_date: date, total: Decimal, 
     for x, label, right in [(50, "Description", False), (360, "Qty", True), (450, "Unit price", True),
                             (545, "Amount", True)]:
         p.text(x, y + 2, label, size=9, bold=True, gray=0.3, right=right)
-    y -= 30
-    p.text(50, y, description, size=10)
-    p.text(360, y, "1", size=10, right=True)
-    p.text(450, y, _money(subtotal), size=10, right=True)
-    p.text(545, y, _money(subtotal), size=10, right=True)
+    for desc, qty, unit in rows[:18]:
+        y -= 24
+        p.text(50, y, desc[:48], size=10)
+        p.text(360, y, f"{qty.normalize():f}", size=10, right=True)
+        p.text(450, y, _money(unit), size=10, right=True)
+        p.text(545, y, _money((qty * unit).quantize(CENT, ROUND_HALF_UP)), size=10, right=True)
+    if len(rows) > 18:
+        y -= 20
+        p.text(50, y, f"... and {len(rows) - 18} more lines", size=9, gray=0.45)
     p.line(40, y - 12, W - 40, y - 12)
 
     y -= 50
-    for label, value, bold in [("Subtotal", subtotal, False), ("VAT 14%", tax, False), ("Total", total, True)]:
+    for label, value, bold in [("Subtotal", subtotal, False), ("VAT", tax, False), ("Total", total, True)]:
         p.text(380, y, label, size=11 if bold else 10, bold=bold, gray=0.1 if bold else 0.35)
         p.text(545, y, f"{currency} {_money(value)}", size=11 if bold else 10, bold=bold, right=True)
         y -= 20
@@ -88,8 +101,10 @@ def render(*, vendor: str, invoice_no: str, invoice_date: date, total: Decimal, 
     if iban:
         p.text(40, 150, "Pay to bank account (IBAN)", size=9, gray=0.45)
         p.text(40, 134, iban, size=11, bold=True)
-    p.line(40, 80, W - 40, 80)
-    p.text(40, 62, "Sample invoice for the SecureFin demo. Not a real document.", size=8, gray=0.5)
+    for n, note in enumerate((notes or [])[:4]):
+        p.text(40, 110 - 13 * n, note[:95], size=8, gray=0.4)
+    p.line(40, 50 + 30, W - 40, 80)
+    p.text(40, 62, footer[:110], size=8, gray=0.5)
     return _pdf("\n".join(p.ops).encode("latin-1"))
 
 

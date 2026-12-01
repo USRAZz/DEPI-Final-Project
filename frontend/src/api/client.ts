@@ -7,6 +7,7 @@ import type {
   BankChangeView,
   Company,
   DashboardView,
+  EtaImportResult,
   ExecutionView,
   Invoice,
   InvoiceRow,
@@ -121,6 +122,8 @@ export function uploadInvoice(file: File) {
   form.append('file', file)
   return request<InvoiceView>('/v1/invoices/upload', { method: 'POST', body: form })
 }
+/** Egyptian e-invoices (ETA document JSON): read as is and checked by code, no reader involved. */
+export const importEtaInvoices = (documents: unknown) => post<EtaImportResult[]>('/v1/invoices/import-eta', documents)
 export const reviewInvoice = (
   id: number,
   body: { action: 'validate' | 'not_duplicate' | 'reject'; vendor_id?: number; fields?: Record<string, string>; comment?: string },

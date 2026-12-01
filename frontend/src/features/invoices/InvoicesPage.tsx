@@ -1,7 +1,7 @@
 // Owner: Karim. Invoice list and upload (POST /v1/invoices/upload).
 import { useMemo, useRef, useState, type DragEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { listInvoices, uploadInvoice } from '../../api/client'
+import { importEtaInvoices, listInvoices, uploadInvoice } from '../../api/client'
 import type { InvoiceStatus, InvoiceView } from '../../api/types'
 import { useAuth } from '../../app/auth'
 import { useLanguage, useT } from '../../app/i18n'
@@ -13,7 +13,7 @@ import ar from './locales/ar.json'
 import en from './locales/en.json'
 
 const messages = { ar, en }
-const ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,.tif,.tiff'
+const ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,.tif,.tiff,.json'
 type Filter = 'all' | 'attention' | 'VALIDATED' | 'PENDING_APPROVAL' | 'PAID_SIMULATED'
 const ATTENTION: InvoiceStatus[] = ['FLAGGED', 'NEEDS-REVIEW']
 
@@ -28,7 +28,23 @@ function Uploader({ onDone }: { onDone: (v: InvoiceView) => void }) {
   const t = useT(messages)
   const input = useRef<HTMLInputElement>(null)
   const [drag, setDrag] = useState(false)
+  const [etaErrors, setEtaErrors] = useState<string[]>([])
   const upload = useAction(async (file: File) => {
+    setEtaErrors([])
+    if (file.name.toLowerCase().endsWith('.json')) {
+      // an Egyptian e-invoice (ETA) document: imported as is, no reader
+      let documents: unknown
+      try {
+        documents = JSON.parse(await file.text())
+      } catch {
+        throw new Error(t('upload.etaBadJson'))
+      }
+      const results = await importEtaInvoices(documents)
+      setEtaErrors(results.filter((r) => !r.ok).map((r) => t('upload.etaFailed', { n: r.index + 1, why: r.errors.join('; ') })))
+      const firstOk = results.find((r) => r.ok && r.invoice)
+      if (firstOk?.invoice) onDone(firstOk.invoice)
+      return firstOk?.invoice ?? null
+    }
     const view = await uploadInvoice(file)
     onDone(view)
     return view
@@ -64,6 +80,15 @@ function Uploader({ onDone }: { onDone: (v: InvoiceView) => void }) {
         <input ref={input} type="file" accept={ACCEPT} hidden aria-label={t('upload.choose')} onChange={(e) => pick(e.target.files)} />
       </div>
       <ErrorBanner error={upload.error} onClose={upload.clearError} />
+      {etaErrors.length > 0 && (
+        <Notice tone="warn">
+          {etaErrors.map((e) => (
+            <span key={e} className="block">
+              {e}
+            </span>
+          ))}
+        </Notice>
+      )}
     </Card>
   )
 }

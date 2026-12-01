@@ -112,6 +112,14 @@ export interface InvoiceView {
   has_file: boolean
 }
 
+/** One document of POST /v1/invoices/import-eta. */
+export interface EtaImportResult {
+  index: number
+  ok: boolean
+  invoice: InvoiceView | null
+  errors: string[]
+}
+
 export interface ShapReason {
   feature: string
   value: number | string
