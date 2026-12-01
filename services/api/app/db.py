@@ -31,6 +31,7 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Integer,
+    LargeBinary,
     Numeric,
     String,
     UniqueConstraint,
@@ -159,6 +160,18 @@ class InvoiceRow(Base):
     created_at: Mapped[datetime] = mapped_column(Timestamp)
     extraction_issues: Mapped[list] = mapped_column(Json, default=list)
     ocr_confidence: Mapped[float | None] = mapped_column(Float)
+
+
+class InvoiceFileRow(Base):
+    """The uploaded file itself, so every server instance can show it (Vercel functions share no disk)."""
+
+    __tablename__ = "invoice_files"
+    __table_args__ = (CheckConstraint("length(file_sha256) = 64", name="ck_invoice_files_file_sha256"),)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), primary_key=True)
+    file_sha256: Mapped[str] = mapped_column(String(64), primary_key=True)
+    content_type: Mapped[str] = mapped_column(String(100))
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column(Timestamp)
 
 
 class InvoiceLineItemRow(Base):

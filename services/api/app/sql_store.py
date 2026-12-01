@@ -33,6 +33,7 @@ from .db import (
     ApprovalResponseRow,
     BankAccountRow,
     CompanyRow,
+    InvoiceFileRow,
     InvoiceLineItemRow,
     InvoiceRow,
     PaymentRequestRow,
@@ -317,6 +318,22 @@ class SqlStore:
                 if inv.fields is not None and same_invoice_no(inv.fields.invoice_no, invoice_no):
                     return inv
         return None
+
+    def save_invoice_file(self, company_id: int, file_sha256: str, content_type: str, content: bytes) -> None:
+        with self._tenant(company_id) as s:
+            if s.get(InvoiceFileRow, (company_id, file_sha256)) is None:
+                s.add(InvoiceFileRow(company_id=company_id, file_sha256=file_sha256, content_type=content_type,
+                                     content=content, created_at=datetime.now(UTC).replace(microsecond=0)))
+
+    def has_invoice_file(self, company_id: int, file_sha256: str) -> bool:
+        with self._tenant(company_id) as s:
+            return s.scalar(select(InvoiceFileRow.file_sha256).where(
+                InvoiceFileRow.company_id == company_id, InvoiceFileRow.file_sha256 == file_sha256)) is not None
+
+    def invoice_file(self, company_id: int, file_sha256: str) -> tuple[str, bytes] | None:
+        row = self._tenant_one(company_id, select(InvoiceFileRow).where(
+            InvoiceFileRow.company_id == company_id, InvoiceFileRow.file_sha256 == file_sha256))
+        return (row.content_type, row.content) if row else None
 
     def add_invoice(self, **fields) -> Invoice:
         draft = Invoice(id=0, **fields)  # validates every field before anything is written

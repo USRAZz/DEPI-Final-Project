@@ -267,6 +267,15 @@ class TestUpload:
         assert r.status_code == 409 and r.json()["detail"]["invoice_id"] == first
         assert extractor.calls == 1  # refused before the extractor runs
 
+    def test_the_file_is_kept_for_the_review_page(self, client, extractor):
+        """Stored with the invoice (database), not on one server's disk: every instance can show it."""
+        inv = upload(client, as_user(SARA)).json()
+        assert inv["has_file"] is True
+        r = client.get(f"/invoices/{inv['invoice']['id']}/file", headers=as_user(MONA))
+        assert r.status_code == 200 and r.content == PDF
+        assert r.headers["content-type"] == "application/pdf" and r.headers["x-content-type-options"] == "nosniff"
+        assert client.get(f"/invoices/{inv['invoice']['id']}/file", headers=as_user(OUTSIDER)).status_code == 404
+
     def test_same_file_in_another_company_is_fine(self, client, extractor):
         assert upload(client, as_user(SARA)).status_code == 201
         assert upload(client, as_user(OUTSIDER)).status_code == 201

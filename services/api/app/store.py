@@ -109,6 +109,9 @@ class DataStore(Protocol):
     def invoice_by_sha(self, company_id: int, file_sha256: str) -> Invoice | None: ...
     def invoice_by_number(self, company_id: int, vendor_id: int, invoice_no: str) -> Invoice | None: ...
     def add_invoice(self, **fields) -> Invoice: ...  # raises DuplicateRecord for the same file twice
+    def save_invoice_file(self, company_id: int, file_sha256: str, content_type: str, content: bytes) -> None: ...
+    def has_invoice_file(self, company_id: int, file_sha256: str) -> bool: ...
+    def invoice_file(self, company_id: int, file_sha256: str) -> tuple[str, bytes] | None: ...
     def update_invoice(self, invoice_id: int, **changes) -> Invoice: ...
     def add_payment_request(self, **fields) -> PaymentRecord: ...
     def set_risk(self, request_id: int, risk: RiskScore) -> None: ...
@@ -125,6 +128,7 @@ def same_invoice_no(a: str, b: str) -> bool:
 @dataclass
 class Store:
     companies: dict[int, Company] = field(default_factory=dict)
+    files: dict[tuple[int, str], tuple[str, bytes]] = field(default_factory=dict)  # (company, sha256) -> file
     users: dict[int, User] = field(default_factory=dict)
     vendors: dict[int, Vendor] = field(default_factory=dict)
     bank_accounts: dict[int, BankAccount] = field(default_factory=dict)
@@ -304,6 +308,15 @@ class Store:
         return next((i for i in sorted(self.invoices.values(), key=lambda i: i.id)
                      if i.company_id == company_id and i.vendor_id == vendor_id and i.fields is not None
                      and same_invoice_no(i.fields.invoice_no, invoice_no)), None)
+
+    def save_invoice_file(self, company_id: int, file_sha256: str, content_type: str, content: bytes) -> None:
+        self.files.setdefault((company_id, file_sha256), (content_type, content))
+
+    def has_invoice_file(self, company_id: int, file_sha256: str) -> bool:
+        return (company_id, file_sha256) in self.files
+
+    def invoice_file(self, company_id: int, file_sha256: str) -> tuple[str, bytes] | None:
+        return self.files.get((company_id, file_sha256))
 
     def add_invoice(self, **fields) -> Invoice:
         if fields.get("file_sha256") and self.invoice_by_sha(fields["company_id"], fields["file_sha256"]):

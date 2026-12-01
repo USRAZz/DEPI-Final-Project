@@ -4,7 +4,7 @@
         - a signed-in Accountant or Admin (Bearer / dev login), or
         - n8n with X-Service-Token = N8N_INTAKE_TOKEN and X-Company-Id (accepted on this endpoint only)
     GET  /invoices/{id}/view       invoice + vendor + the invoice it duplicates + its payment request
-    GET  /invoices/{id}/file       the stored file (when the deployment keeps files: UPLOAD_DIR)
+    GET  /invoices/{id}/file       the stored file (kept in the database: table invoice_files)
     POST /invoices/{id}/review     {action: validate | not_duplicate | reject, fields?, vendor_id?}
 
 The file goes to the quarantined extractor (EXTRACTOR_URL/v1/extract); its status, fields, issue codes, OCR confidence
@@ -22,7 +22,7 @@ from typing import Annotated, Literal
 
 import httpx
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from securefin_contracts import (
     BankAccountStatus,
@@ -114,22 +114,12 @@ def _match_vendor(store: DataStore, company_id: int, name: str | None) -> int | 
     return None
 
 
-def _save_file(sha: str, suffix: str, body: bytes) -> None:
-    folder = os.environ.get("UPLOAD_DIR", "")
-    if not folder:
-        return
-    path = Path(folder) / sha[:2] / f"{sha}{suffix}"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if not path.exists():
-        path.write_bytes(body)
+_CONTENT_TYPES = {".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+                  ".webp": "image/webp", ".tif": "image/tiff", ".tiff": "image/tiff"}
 
 
-def _stored_file(invoice: Invoice) -> Path | None:
-    folder = os.environ.get("UPLOAD_DIR", "")
-    if not folder or not invoice.file_sha256:
-        return None
-    path = Path(folder) / invoice.file_sha256[:2] / f"{invoice.file_sha256}{Path(invoice.file_key).suffix}"
-    return path if path.is_file() else None
+def _content_type(file_key: str) -> str:
+    return _CONTENT_TYPES.get(Path(file_key).suffix.lower(), "application/octet-stream")
 
 
 @router.post("/v1/invoices/upload", status_code=status.HTTP_201_CREATED)
@@ -197,7 +187,7 @@ def upload_invoice(
             created_at=datetime.now(UTC).replace(microsecond=0), extraction_issues=issues, ocr_confidence=confidence)
     except DuplicateRecord:
         raise HTTPException(status.HTTP_409_CONFLICT, {"message": "this file was already uploaded"}) from None
-    _save_file(sha, suffix, body)
+    store.save_invoice_file(caller.company_id, sha, _content_type(f"invoice{suffix}"), body)
     if caller.user is not None:
         record_event(gateway, caller.user, "invoice_upload", state.value,
                      {"invoice_id": invoice.id, "status": state.value, "issues": issues})
@@ -217,7 +207,7 @@ def _view(store: DataStore, invoice: Invoice) -> InvoiceView:
         vendor=store.vendor(invoice.vendor_id, invoice.company_id) if invoice.vendor_id else None,
         duplicate_of_invoice=store.invoice(invoice.duplicate_of, invoice.company_id) if invoice.duplicate_of else None,
         payment_request_id=max((p.id for p in requests), default=None),
-        has_file=_stored_file(invoice) is not None,
+        has_file=bool(invoice.file_sha256) and store.has_invoice_file(invoice.company_id, invoice.file_sha256),
     )
 
 
@@ -230,12 +220,15 @@ def invoice_view(invoice_id: int, user: UserDep, store: StoreDep) -> InvoiceView
 
 
 @router.get("/invoices/{invoice_id}/file")
-def invoice_file(invoice_id: int, user: UserDep, store: StoreDep) -> FileResponse:
+def invoice_file(invoice_id: int, user: UserDep, store: StoreDep) -> Response:
     invoice = store.invoice(invoice_id, user.company_id)
-    path = _stored_file(invoice) if invoice else None
-    if path is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "file not stored on this deployment")
-    return FileResponse(path, headers={"Content-Disposition": "inline", "X-Content-Type-Options": "nosniff"})
+    stored = store.invoice_file(user.company_id, invoice.file_sha256) if invoice and invoice.file_sha256 else None
+    if stored is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "file not stored")
+    content_type, content = stored
+    return Response(content, media_type=content_type,
+                    headers={"Content-Disposition": "inline", "X-Content-Type-Options": "nosniff",
+                             "Cache-Control": "private, max-age=3600"})
 
 
 class FieldCorrections(BaseModel):
