@@ -340,7 +340,7 @@ class Store:
 
 
 def _sample_sha(name) -> str:
-    """Stand-in file hash for the sample invoices (there are no real files behind them)."""
+    """Placeholder hash while the sample data is built; attach_sample_files sets the real file hash."""
     return hashlib.sha256(f"sample-invoice-{name}".encode()).hexdigest()
 
 
@@ -457,4 +457,33 @@ def seeded_store() -> Store:
     s.risks[PR_188] = RiskScore(score=41, level=RiskLevel.MEDIUM, model_version="rules-0.1")
     s.risks[PR_189] = RiskScore(score=8, level=RiskLevel.LOW, model_version="rules-0.1")
     s.risks[PR_190] = RiskScore(score=12, level=RiskLevel.LOW, model_version="rules-0.1")
+    attach_sample_files(s)
     return s
+
+
+SAMPLE_ITEMS = {"Nile Paper": "Printing paper and stationery", "Egyptian Packaging": "Packaging materials",
+                "Cairo Net": "Internet and network services", "Al Amal Transport": "Transport services"}
+
+
+def sample_invoice_file(s: Store, invoice: Invoice) -> bytes:
+    """A PDF for a sample invoice, from what the data knows about it (fields, else its payment request)."""
+    from .sample_invoice import render
+
+    f = invoice.fields
+    vendor = s.vendors[invoice.vendor_id].name if invoice.vendor_id in s.vendors else (f.vendor if f else "Vendor")
+    amount = f.amount if f else next((p.amount for p in s.payment_requests.values() if p.invoice_id == invoice.id),
+                                     Decimal("0"))
+    return render(vendor=vendor, invoice_no=f.invoice_no if f else f"INV-{invoice.id:04d}",
+                  invoice_date=f.date if f else invoice.created_at.date(), total=amount,
+                  buyer=s.companies[invoice.company_id].name, description=SAMPLE_ITEMS.get(vendor, "Goods and services"),
+                  iban=f.iban if f else None, currency=f.currency if f else "EGP")
+
+
+def attach_sample_files(s: Store) -> None:
+    """Every sample invoice gets a real file: its hash becomes the file's sha256 and the bytes are stored."""
+    for invoice in s.invoices.values():
+        pdf = sample_invoice_file(s, invoice)
+        sha = hashlib.sha256(pdf).hexdigest()
+        s.invoices[invoice.id] = invoice.model_copy(update={"file_sha256": sha,
+                                                            "file_key": f"invoices/sample/{invoice.id:04d}.pdf"})
+        s.files[(invoice.company_id, sha)] = ("application/pdf", pdf)

@@ -417,3 +417,7 @@ def _insert_all(s: Session, data: Store) -> None:
     s.flush()
     s.add_all(PaymentRiskRow(payment_request_id=rid, **r.model_dump(mode="json"))
               for rid, r in data.risks.items())
+    created = datetime.now(UTC).replace(microsecond=0)
+    s.add_all(InvoiceFileRow(company_id=company_id, file_sha256=sha, content_type=content_type, content=content,
+                             created_at=created)
+              for (company_id, sha), (content_type, content) in data.files.items())

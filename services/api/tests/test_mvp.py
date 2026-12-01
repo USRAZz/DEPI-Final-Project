@@ -288,6 +288,19 @@ class TestUpload:
         assert upload(client, as_user(SARA)).status_code == 409
         assert client.get(f"/invoices/{inv['id']}/file", headers=as_user(SARA)).content == PDF
 
+    def test_every_sample_invoice_has_its_file(self, client):
+        """The sample invoices come with a generated PDF whose sha256 is the invoice's file hash."""
+        import hashlib
+        rows = client.get("/invoices", headers=as_user(SARA)).json()
+        ids = [(r.get("invoice") or r)["id"] for r in (rows if isinstance(rows, list) else rows["items"])]
+        assert len(ids) == 7  # 371, 381, 382, 412, 415, 416, 417
+        for invoice_id in ids:
+            view = client.get(f"/invoices/{invoice_id}/view", headers=as_user(SARA)).json()
+            assert view["has_file"], invoice_id
+            r = client.get(f"/invoices/{invoice_id}/file", headers=as_user(SARA))
+            assert r.content.startswith(b"%PDF-") and r.headers["content-type"] == "application/pdf"
+            assert hashlib.sha256(r.content).hexdigest() == view["invoice"]["file_sha256"]
+
     def test_same_file_in_another_company_is_fine(self, client, extractor):
         assert upload(client, as_user(SARA)).status_code == 201
         assert upload(client, as_user(OUTSIDER)).status_code == 201
