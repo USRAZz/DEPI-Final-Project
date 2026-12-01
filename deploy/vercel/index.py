@@ -53,10 +53,11 @@ for _key, _value in {"GATEWAY_URL": "http://gateway:8000", "AGENT_URL": "http://
                      # checked 01/12: qwen3.8-27b is the Groq model that reads images (llama-4-scout was retired)
                      "OCR_MODEL": "qwen/qwen3.8-27b" if os.environ.get("GROQ_API_KEY") else "google/gemma-4-31b-it:free",
                      "OCR_FALLBACK_PROVIDERS": "openrouter:google/gemma-4-31b-it:free,openrouter:google/gemma-4-26b-a4b-it:free",
-                     # text roles: OpenRouter's free router first, then Groq (free tiers, decision 28/11)
-                     "LLM_PROVIDER": "openrouter" if os.environ.get("OPENROUTER_API_KEY") else "groq",
+                     # text roles: Groq first (checked 01/12: 4 s per invoice, all fields right), then OpenRouter's
+                     # free router, which can pick a slow "thinking" model (195 s, empty reply) - free tiers only
+                     "LLM_PROVIDER": "groq" if os.environ.get("GROQ_API_KEY") else "openrouter",
                      "OPENROUTER_MODEL": "openrouter/free", "GROQ_MODEL": "openai/gpt-oss-20b",
-                     "LLM_FALLBACK_PROVIDERS": "openrouter,groq,groq:openai/gpt-oss-120b"}.items():
+                     "LLM_FALLBACK_PROVIDERS": "groq:openai/gpt-oss-120b,openrouter", "LLM_MAX_TOKENS": "4000"}.items():
     os.environ.setdefault(_key, _value)
 os.environ.setdefault("DEV_LOGIN", "0")  # sign-in is JWT only on a public deployment
 
