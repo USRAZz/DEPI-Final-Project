@@ -45,6 +45,37 @@ make lint
 CI (`.github/workflows/ci.yml`) runs all of these on every pull request, plus the migrations on PostgreSQL and the
 frontend build.
 
+## Run without Docker, test end to end, deploy
+
+```powershell
+python -m venv .venv; .venv\Scriptsctivate
+pip install -e contracts -r services/api/requirements-dev.txt -r services/gateway/requirements-dev.txt `
+  -r services/risk/requirements-dev.txt -r services/agent/requirements-dev.txt -r services/extractor/requirements-dev.txt
+python scripts/dev_stack.py          # the five services on 8000-8004, wired like docker-compose, in-memory data
+cd frontend; npm install; npm run dev   # http://localhost:5173
+python scripts/e2e_smoke.py          # upload -> gateway -> 2 HMAC approvals -> execute-check -> bank CSV -> audit (30 checks)
+```
+
+Sample users (sample data only): `karim@example.com` (Admin), `mona@example.com` (Approver), `sara@example.com`
+(Accountant), `viewer@example.com` (Viewer); password `SecureFin@2026`. Sign-in is a JWT (`POST /auth/login`);
+the `X-User-Id` development login is off on deployments.
+
+**Vercel** (one project: the screens as static files, the five services in one Python function; only the api is
+reachable, under `/api`, and the services still talk to each other with their own tokens):
+
+```powershell
+cd frontend; npm run build; cd ..
+python scripts/build_vercel.py
+cd .vercel-build; vercel deploy --prod
+python scripts/e2e_smoke.py https://<project>.vercel.app/api
+```
+
+Project environment variables: `JWT_SECRET` and `APPROVAL_HMAC_KEY` (required, 32+ random characters),
+`DATABASE_URL` (PostgreSQL, e.g. Neon; without it each function instance keeps its own in-memory sample data),
+`OPENROUTER_API_KEY` / `GROQ_API_KEY` (the assistant, reports and the invoice reader; without a key invoices go to a
+person as NEEDS-REVIEW with `LLM_UNAVAILABLE`). Scanned PDFs need OCR (PaddleOCR / Tesseract), which runs in Docker,
+not on Vercel; text-layer PDFs and images with a vision model work there.
+
 ## AI part (Yousra)
 
 - Prompts: `prompts/*_v1.md`, loaded by `ai_core/prompts.py`. Every outside text is wrapped as untrusted data.

@@ -84,3 +84,5 @@ n8n/credentials.json
 # database backups (ops/README.md): never commit them
 backups/
 .local/
+.vercel-build/
+.vercel-link-tmp/
