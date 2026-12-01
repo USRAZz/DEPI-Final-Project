@@ -276,6 +276,18 @@ class TestUpload:
         assert r.headers["content-type"] == "application/pdf" and r.headers["x-content-type-options"] == "nosniff"
         assert client.get(f"/invoices/{inv['invoice']['id']}/file", headers=as_user(OUTSIDER)).status_code == 404
 
+    def test_uploading_again_restores_a_lost_file(self, client, store, extractor):
+        inv = upload(client, as_user(SARA)).json()["invoice"]
+        if hasattr(store, "files"):
+            store.files.clear()
+        else:
+            from app.db import InvoiceFileRow
+            with store._session.begin() as s:
+                s.query(InvoiceFileRow).delete()
+        assert client.get(f"/invoices/{inv['id']}/file", headers=as_user(SARA)).status_code == 404
+        assert upload(client, as_user(SARA)).status_code == 409
+        assert client.get(f"/invoices/{inv['id']}/file", headers=as_user(SARA)).content == PDF
+
     def test_same_file_in_another_company_is_fine(self, client, extractor):
         assert upload(client, as_user(SARA)).status_code == 201
         assert upload(client, as_user(OUTSIDER)).status_code == 201

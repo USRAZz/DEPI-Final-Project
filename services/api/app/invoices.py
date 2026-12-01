@@ -142,6 +142,8 @@ def upload_invoice(
     if sha256 and sha256.lower() != sha:
         raise HTTPException(422, "sha256 does not match the file")
     if (existing := store.invoice_by_sha(caller.company_id, sha)) is not None:
+        # the same bytes again: still refused, but an invoice saved before files were kept gets its file back
+        store.save_invoice_file(caller.company_id, sha, _content_type(f"invoice{suffix}"), body)
         raise HTTPException(status.HTTP_409_CONFLICT,
                             {"message": "this file was already uploaded", "invoice_id": existing.id})
 
