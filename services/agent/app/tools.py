@@ -3,10 +3,8 @@ BACKEND=mock (default, local sample data) or BACKEND=api (Karim's API, called wi
 import ast
 import operator
 import os
-import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 
@@ -142,42 +140,14 @@ def calculate(expression: str):
     return ev(ast.parse(expression.strip(), mode="eval").body)
 
 
-# ---------------------------------------------------------------- search_policies (light retrieval, no embeddings)
-def _policy_chunks(path: Path) -> list[str]:
-    import yaml
-    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    chunks: list[str] = []
-
-    def walk(node, trail):
-        where = " > ".join(trail)
-        if isinstance(node, dict) and all(not isinstance(v, (dict, list)) for v in node.values()):
-            chunks.append(f"{where}: " + ", ".join(f"{k}={v}" for k, v in node.items()))
-        elif isinstance(node, dict):
-            for k, v in node.items():
-                walk(v, trail + [str(k)])
-        elif isinstance(node, list):
-            for i, v in enumerate(node):
-                walk(v, trail + [f"[{i}]"])
-        else:
-            chunks.append(f"{where}: {node}")
-
-    walk(data, [])
-    return chunks
-
-
-def _tokens(text: str) -> set[str]:
-    words = re.findall(r"[^\W_]+", text.lower())  # splits snake_case too, works for Arabic
-    return {w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words}
-
-
+# ---------------------------------------------------------------- search_policies (BM25 retrieval: app/policy_search.py)
 def search_policies(query: str, top: int = 3):
-    path = Path(os.getenv("POLICIES_FILE") or Path(__file__).resolve().parents[3] / "policies" / "payments.yaml")
-    if not path.exists():
-        return {"error": f"policies file not found: {path}"}
-    words = _tokens(query)
-    scored = sorted(((len(words & _tokens(c)), c) for c in _policy_chunks(path)), reverse=True)
-    hits = [c for s, c in scored[:top] if s > 0]
-    return hits or {"result": "no matching policy found"}
+    from .policy_search import search
+
+    hits = search(query, top)
+    if not hits:
+        return {"result": "no matching policy found"}
+    return [{"source": f"{h['source']} {h['ref']}", "text": h["text"]} for h in hits]
 
 
 # ---------------------------------------------------------------- registry
