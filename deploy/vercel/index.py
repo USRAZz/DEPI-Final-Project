@@ -57,7 +57,11 @@ for _key, _value in {"GATEWAY_URL": "http://gateway:8000", "AGENT_URL": "http://
                      # free router, which can pick a slow "thinking" model (195 s, empty reply) - free tiers only
                      "LLM_PROVIDER": "groq" if os.environ.get("GROQ_API_KEY") else "openrouter",
                      "OPENROUTER_MODEL": "openrouter/free", "GROQ_MODEL": "openai/gpt-oss-20b",
-                     "LLM_FALLBACK_PROVIDERS": "groq:openai/gpt-oss-120b,openrouter", "LLM_MAX_TOKENS": "4000"}.items():
+                     "LLM_FALLBACK_PROVIDERS": "groq:openai/gpt-oss-120b,openrouter", "LLM_MAX_TOKENS": "4000",
+                     # the assistant calls tools: checked 01/12, qwen3.8-27b looks the data up and answers from it;
+                     # gpt-oss-20b failed Groq's tool-call parsing and gpt-oss-120b answered without calling a tool
+                     "AGENT_PROVIDER": "groq", "AGENT_MODEL": "qwen/qwen3.8-27b",
+                     "ROUTER_PROVIDER": "groq", "ROUTER_MODEL": "qwen/qwen3.8-27b"}.items():
     os.environ.setdefault(_key, _value)
 os.environ.setdefault("DEV_LOGIN", "0")  # sign-in is JWT only on a public deployment
 
