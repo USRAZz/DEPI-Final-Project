@@ -86,3 +86,7 @@ backups/
 .local/
 .vercel-build/
 .vercel-link-tmp/
+
+# Playwright output
+frontend/test-results/
+frontend/playwright-report/

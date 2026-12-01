@@ -1,10 +1,12 @@
 // The main flows in a real browser, in Arabic (the default) and English. Read-only unless E2E_WRITE=1.
 import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
 
 const PASSWORD = process.env.E2E_PASSWORD ?? 'SecureFin@2026' // the sample users' password (sample data only)
 const WRITE = process.env.E2E_WRITE === '1'
+const HERE = dirname(fileURLToPath(import.meta.url))
 
 async function signIn(page: Page, email: string, lang: 'ar' | 'en' = 'ar') {
   await page.addInitScript((l) => localStorage.setItem('securefin.lang', l), lang)
@@ -16,8 +18,11 @@ async function signIn(page: Page, email: string, lang: 'ar' | 'en' = 'ar') {
   await expect(page).not.toHaveURL(/\/login/)
 }
 
-test('sign-in in Arabic is right-to-left, and English flips it', async ({ page }) => {
+test('Arabic is right-to-left and English left-to-right, switched from the top bar', async ({ page }) => {
   await signIn(page, 'karim@example.com')
+  // after sign-in the user's saved language applies; switch both ways from whichever it is
+  const toArabic = page.getByRole('button', { name: 'العربية' })
+  if (await toArabic.isVisible()) await toArabic.click()
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
   await expect(page.getByRole('heading', { name: 'لوحة التحكم' })).toBeVisible()
   await page.getByRole('button', { name: 'English' }).click()
@@ -71,7 +76,8 @@ test('every employee has My expenses; the admin has Plan & billing', async ({ pa
 test('the assistant page opens in both languages', async ({ page }) => {
   await signIn(page, 'sara@example.com', 'en')
   await page.goto('/assistant')
-  await expect(page.locator('textarea, input[type="text"]').first()).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Assistant' })).toBeVisible()
+  await expect(page.getByRole('textbox').first()).toBeVisible()
 })
 
 test.describe('flows that store data', () => {
@@ -81,7 +87,7 @@ test.describe('flows that store data', () => {
     await signIn(page, 'sara@example.com', 'en')
     await page.goto('/invoices?upload=1')
     const number = `E2E-${Date.now()}`
-    const doc = JSON.parse(readFileSync(join(__dirname, 'eta-sample.json'), 'utf-8'))
+    const doc = JSON.parse(readFileSync(join(HERE, 'eta-sample.json'), 'utf-8'))
     doc.internalID = number
     await page.locator('input[type="file"]').setInputFiles({
       name: 'eta.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(doc)),
@@ -92,7 +98,7 @@ test.describe('flows that store data', () => {
   test('an employee sends a receipt for reimbursement', async ({ page }) => {
     await signIn(page, 'viewer@example.com', 'en')
     await page.goto('/expenses')
-    const pdf = readFileSync(join(__dirname, '..', '..', 'tests', 'fixtures', 'synthetic', 'invoices', 'INV-002.pdf'))
+    const pdf = readFileSync(join(HERE, '..', '..', 'tests', 'fixtures', 'synthetic', 'invoices', 'INV-002.pdf'))
     await page.getByLabel('Receipt photo or PDF').setInputFiles({
       name: `receipt-${Date.now()}.pdf`, mimeType: 'application/pdf', buffer: Buffer.concat([pdf, Buffer.from(`%${Date.now()}`)]),
     })
