@@ -299,7 +299,8 @@ def review_invoice(invoice_id: int, body: ReviewIn, user: FinanceDep, store: Sto
             raise HTTPException(status.HTTP_409_CONFLICT,
                                 ["this invoice looks like a duplicate: confirm it is not, or reject it"])
         changes["status"] = InvoiceStatus.VALIDATED
-        cleared = {"UNKNOWN_VENDOR"} | ({"POSSIBLE_DUPLICATE"} if body.action == "not_duplicate" else set())
+        # read and confirmed by a person: the "could not be read" notes no longer apply
+        cleared = {"UNKNOWN_VENDOR", "LLM_UNAVAILABLE", "EXTRACTOR_UNAVAILABLE"} |({"POSSIBLE_DUPLICATE"} if body.action == "not_duplicate" else set())
         changes["extraction_issues"] = [c for c in invoice.extraction_issues if c not in cleared]
     updated = store.update_invoice(invoice.id, **{k: (v.model_dump() if isinstance(v, BaseModel) else v)
                                                   for k, v in changes.items()})

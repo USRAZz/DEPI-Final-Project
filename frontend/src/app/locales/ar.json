@@ -56,5 +56,13 @@
   "retry": "جرّب تاني",
   "all": "الكل",
   "search": "بحث",
-  "empty": "مفيش بيانات لسه."
+  "empty": "مفيش بيانات لسه.",
+  "issue.LLM_UNAVAILABLE": "الذكاء الاصطناعي مش متاح، محتاجة قراءة يدوية",
+  "issue.NON_POSITIVE_TOTAL": "الإجمالي مش موجب",
+  "issue.LINE_ITEMS_MISMATCH": "البنود مش مطابقة للإجمالي",
+  "issue.DUE_BEFORE_INVOICE": "تاريخ الاستحقاق قبل تاريخ الفاتورة",
+  "issue.IBAN_CHECKSUM_INVALID": "رقم الـ IBAN غلط",
+  "issue.LOW_CATEGORY_CONFIDENCE": "التصنيف مش أكيد",
+  "issue.CATEGORIZATION_FAILED": "التصنيف مانجحش",
+  "issue.SCHEMA_INVALID": "البيانات المقروءة مش مكتملة"
 }

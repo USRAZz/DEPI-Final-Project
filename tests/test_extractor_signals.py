@@ -179,6 +179,7 @@ def test_amount_tokens_are_dropped_from_the_second_reading():
 
 def test_empty_llm_reply_fails_the_invoice_instead_of_crashing(tmp_path, monkeypatch):
     from types import SimpleNamespace
+
     from ai_core.llm import LLM
     monkeypatch.setenv("OPENAI_API_KEY", "test")
     llm = LLM("openai", "m")
@@ -192,7 +193,9 @@ def test_empty_llm_reply_fails_the_invoice_instead_of_crashing(tmp_path, monkeyp
 
 def test_empty_llm_reply_is_asked_again_once(monkeypatch):
     from types import SimpleNamespace
+
     from pydantic import BaseModel
+
     from ai_core.llm import LLM
 
     class One(BaseModel):

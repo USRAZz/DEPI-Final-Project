@@ -56,5 +56,13 @@
   "retry": "Try again",
   "all": "All",
   "search": "Search",
-  "empty": "Nothing here yet."
+  "empty": "Nothing here yet.",
+  "issue.LLM_UNAVAILABLE": "AI unavailable; read by a person",
+  "issue.NON_POSITIVE_TOTAL": "Total is not positive",
+  "issue.LINE_ITEMS_MISMATCH": "Line items do not add up",
+  "issue.DUE_BEFORE_INVOICE": "Due date before the invoice date",
+  "issue.IBAN_CHECKSUM_INVALID": "IBAN check digits are wrong",
+  "issue.LOW_CATEGORY_CONFIDENCE": "Category uncertain",
+  "issue.CATEGORIZATION_FAILED": "Categorisation failed",
+  "issue.SCHEMA_INVALID": "Fields read are incomplete"
 }
