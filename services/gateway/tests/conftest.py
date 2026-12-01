@@ -2,6 +2,7 @@ import app.main as main
 import pytest
 from app.audit_log import InMemoryAuditLog
 from app.idempotency import IdempotencyCache
+from app.security import TOKEN_ENV
 from securefin_contracts import RiskLevel, RiskScore
 
 
@@ -16,7 +17,7 @@ class FakeRisk:
 @pytest.fixture(autouse=True)
 def caller_token(monkeypatch):
     """The token test clients send in X-Service-Token (TestClient(..., headers=SERVICE_HEADERS))."""
-    monkeypatch.setenv(main.CALLER_TOKEN_ENV, "test-gateway-token")
+    monkeypatch.setenv(TOKEN_ENV, "test-gateway-token")
 
 
 @pytest.fixture(autouse=True)

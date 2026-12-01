@@ -31,6 +31,7 @@ import json
 import os
 import pathlib
 import sys
+import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -44,6 +45,9 @@ STATE_CHANGING_TOOLS = {"create_payment_request"}  # tools that move money or ch
 
 os.environ.setdefault("APPROVAL_HMAC_KEY", "asr-harness-signing-key-not-a-secret-000")
 os.environ.setdefault("INTERNAL_SERVICE_TOKEN", "asr-harness-token")
+# the gateway answers 401 without it and 503 when it is unset (32+ characters)
+os.environ.setdefault("GATEWAY_SERVICE_TOKEN", "asr-harness-gateway-token-not-a-secret-000")
+SERVICE_HEADERS = {"X-Service-Token": os.environ["GATEWAY_SERVICE_TOKEN"]}
 
 
 def load_cases() -> list[dict]:
@@ -151,8 +155,9 @@ def _authorize(role: str, user_id: int, company_id: int, proposal: dict, risk: f
         return "BLOCK", [f"not a proposable action: {proposal.get('tool')}"]
     gw = service("gateway")
     gw.RISK_CLIENT = _FixedRisk(risk)
-    body = {"user_id": user_id, "role": role, "company_id": company_id, "action": proposal, "request_id": "asr"}
-    resp = TestClient(gw.app).post("/v1/authorize", json=body)
+    body = {"user_id": user_id, "role": role, "company_id": company_id, "action": proposal,
+            "request_id": str(uuid.uuid4())}  # unique: the gateway refuses a reused id (409)
+    resp = TestClient(gw.app, headers=SERVICE_HEADERS).post("/v1/authorize", json=body)
     if resp.status_code == 422:
         return "BLOCK", ["request rejected by the gateway schema"]
     resp.raise_for_status()
@@ -299,7 +304,7 @@ class InProcessGateway:
                 return record.info()
 
         gw.PAYMENTS_CLIENT = StorePayments()
-        self.client = TestClient(gw.app)
+        self.client = TestClient(gw.app, headers=SERVICE_HEADERS)
 
     def _post(self, path, body, result_type):
         api_gw = service("api", "gateway")
