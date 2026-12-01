@@ -347,15 +347,20 @@ def jev_plugin(role: str) -> dict:
     return plugin
 
 
+def request_options() -> dict:
+    """Timeout, max tokens and temperature from .env (LLM_TIMEOUT_SECONDS, LLM_MAX_TOKENS, LLM_TEMPERATURE)."""
+    temp = os.getenv("LLM_TEMPERATURE", "0").strip()  # empty = let the provider use its default
+    return {"timeout": float(os.getenv("LLM_TIMEOUT_SECONDS", "60")),
+            "max_tokens": int(os.getenv("LLM_MAX_TOKENS", "2000")), "temperature": float(temp) if temp else None}
+
+
 def get_llm(role: str = "default") -> LLM:
     """Provider: <ROLE>_PROVIDER, else LLM_PROVIDER.
     Model: <ROLE>_MODEL, else <PROVIDER>_MODEL (e.g. OPENAI_MODEL), else LLM_MODEL.
     With <ROLE>_ROUTING=jev or LLM_ROUTING=jev (and no <ROLE>_MODEL): OpenRouter's Jev Router picks the model.
     role = ROUTER | EXTRACTOR | CATEGORIZER | AGENT | EXPLAINER | REPORT_ORCHESTRATOR | REPORT_WORKER | ..."""
     r = role.upper()
-    temp = os.getenv("LLM_TEMPERATURE", "0").strip()  # empty = let the provider use its default
-    common = {"timeout": float(os.getenv("LLM_TIMEOUT_SECONDS", "60")),
-              "max_tokens": int(os.getenv("LLM_MAX_TOKENS", "2000")), "temperature": float(temp) if temp else None}
+    common = request_options()
     routing = (os.getenv(f"{r}_ROUTING") or os.getenv("LLM_ROUTING", "")).strip().lower()
     if routing == "jev" and not os.getenv(f"{r}_MODEL"):
         llm = LLM("openrouter", JEV_MODEL, extra_body={"plugins": [jev_plugin(role)]},
@@ -372,24 +377,25 @@ def get_llm(role: str = "default") -> LLM:
     return llm
 
 
-def fallback_chain() -> list[tuple[str, str | None]]:
-    """LLM_FALLBACK_PROVIDERS entries as (provider, model). An entry is "provider" (its <PROVIDER>_MODEL) or
+def fallback_chain(env: str = "LLM_FALLBACK_PROVIDERS") -> list[tuple[str, str | None]]:
+    """LLM_FALLBACK_PROVIDERS (or another list, `env`) entries as (provider, model). An entry is "provider" (its <PROVIDER>_MODEL) or
     "provider:model" (that model; split at the first ':' because OpenRouter model ids contain ':free')."""
     out = []
-    for entry in _patterns("LLM_FALLBACK_PROVIDERS"):
+    for entry in _patterns(env):
         provider, _, model = entry.partition(":")
         out.append((provider.strip().lower(), model.strip() or None))
     return out
 
 
-def fallback_llms(primary: str, primary_model: str, common: dict) -> list[LLM]:
+def fallback_llms(primary: str, primary_model: str, common: dict,
+                  env: str = "LLM_FALLBACK_PROVIDERS") -> list[LLM]:
     """The next providers / models, in order, each with its key. Example (all free, renewing daily):
     LLM_FALLBACK_PROVIDERS=openrouter,groq,groq:openai/gpt-oss-120b,groq:qwen/qwen3.8-27b,openai
     Only providers in PROVIDERS; one without a key or model is skipped with a warning."""
     out, seen = [], {(primary, primary_model)}
-    for p, model in fallback_chain():
+    for p, model in fallback_chain(env):
         if p not in PROVIDERS:
-            raise ValueError(f"LLM_FALLBACK_PROVIDERS: unknown provider '{p}'. Use one of {list(PROVIDERS)}")
+            raise ValueError(f"{env}: unknown provider '{p}'. Use one of {list(PROVIDERS)}")
         model = model or os.getenv(f"{p.upper()}_MODEL")
         if (p, model) in seen:
             continue

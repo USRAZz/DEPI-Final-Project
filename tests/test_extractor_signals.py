@@ -247,3 +247,28 @@ def test_ocr_failure_has_a_code(tmp_path, monkeypatch):
     assert pipeline.process_invoice(inv, seen={}).issue_codes == ["OCR_FAILED"]
     monkeypatch.setattr(pipeline, "extract_text_and_confidence", lambda _p: ("  ", None))
     assert pipeline.process_invoice(inv, seen={}).issue_codes == ["OCR_FAILED"]
+
+
+def test_vision_ocr_falls_back_only_to_vision_models(monkeypatch):
+    """LLM_FALLBACK_PROVIDERS holds text-only models; the image goes only to OCR_FALLBACK_PROVIDERS."""
+    from ai_core import llm as llm_mod
+    for k, v in {"OCR_VISION_ALLOW_UNMASKED": "true", "OCR_PROVIDER": "groq", "OCR_MODEL": "vision-a",
+                 "GROQ_API_KEY": "k", "OPENROUTER_API_KEY": "k", "OPENROUTER_MODEL": "openrouter/free",
+                 "LLM_FALLBACK_PROVIDERS": "groq:text-only", "OCR_FALLBACK_PROVIDERS": "openrouter"}.items():
+        monkeypatch.setenv(k, v)
+    seen = {}
+
+    def fake_chat(self, messages, **kw):
+        seen["chain"] = [(self.provider, self.model)] + [(f.provider, f.model) for f in self.fallbacks]
+        seen["has_image"] = messages[0]["content"][1]["type"] == "image_url"
+        return "INVOICE SF-1001 total 1,425.00"
+    monkeypatch.setattr(llm_mod.LLM, "chat", fake_chat)
+    text, conf = ocr._vision(Image.new("RGB", (40, 40), "white"))
+    assert text.startswith("INVOICE") and conf is None and seen["has_image"]
+    assert seen["chain"] == [("groq", "vision-a"), ("openrouter", "openrouter/free")]
+
+
+def test_vision_ocr_is_refused_unless_allowed(monkeypatch):
+    monkeypatch.delenv("OCR_VISION_ALLOW_UNMASKED", raising=False)
+    with pytest.raises(RuntimeError, match="OCR_VISION_ALLOW_UNMASKED"):
+        ocr._vision(Image.new("RGB", (40, 40), "white"))

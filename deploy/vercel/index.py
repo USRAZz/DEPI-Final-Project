@@ -42,7 +42,18 @@ for _name in ("GATEWAY_SERVICE_TOKEN", "INTERNAL_SERVICE_TOKEN", "AGENT_SERVICE_
 for _key, _value in {"GATEWAY_URL": "http://gateway:8000", "AGENT_URL": "http://agent:8000",
                      "EXTRACTOR_URL": "http://extractor:8000", "RISK_URL": "http://risk:8000",
                      "API_URL": "http://api:8000", "BACKEND": "api", "PROMPTS_DIR": str(ROOT / "prompts"),
-                     "UPLOAD_DIR": "/tmp/securefin-uploads", "OCR_ENGINE": "tesseract"}.items():
+                     "UPLOAD_DIR": "/tmp/securefin-uploads",
+                     # No OCR engine fits in a Vercel function: the invoice image is read by a vision model
+                     # (decision 01/12, test invoices only: the image reaches the provider unmasked).
+                     "OCR_ENGINE": "vision", "OCR_VISION_ALLOW_UNMASKED": "true",
+                     "OCR_PROVIDER": "groq" if os.environ.get("GROQ_API_KEY") else "openrouter",
+                     "OCR_MODEL": ("meta-llama/llama-4-scout-17b-16e-instruct" if os.environ.get("GROQ_API_KEY")
+                                   else "openrouter/free"),
+                     "OCR_FALLBACK_PROVIDERS": "openrouter:openrouter/free",
+                     # text roles: OpenRouter's free router first, then Groq (free tiers, decision 28/11)
+                     "LLM_PROVIDER": "openrouter" if os.environ.get("OPENROUTER_API_KEY") else "groq",
+                     "OPENROUTER_MODEL": "openrouter/free", "GROQ_MODEL": "openai/gpt-oss-20b",
+                     "LLM_FALLBACK_PROVIDERS": "openrouter,groq,groq:openai/gpt-oss-120b"}.items():
     os.environ.setdefault(_key, _value)
 os.environ.setdefault("DEV_LOGIN", "0")  # sign-in is JWT only on a public deployment
 
