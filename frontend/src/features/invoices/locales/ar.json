@@ -1,4 +1,26 @@
 {
   "title": "الفواتير",
-  "empty": "لا يوجد شيء لعرضه بعد."
+  "subtitle": "كل الفواتير اللي وصلت، بالرفع أو بالبريد، وحالة كل واحدة.",
+  "empty": "مفيش فواتير بالشكل ده.",
+  "upload.button": "ارفع فاتورة",
+  "upload.title": "رفع فاتورة",
+  "upload.drop": "اسحب الفاتورة هنا",
+  "upload.hint": "PDF أو صورة، لحد ١٠ ميجا. القارئ الآلي معزول ومالوش أي صلاحيات.",
+  "upload.choose": "اختار ملف",
+  "upload.reading": "جاري قراءة الفاتورة…",
+  "upload.done": "اتسجّلت الفاتورة {{id}}",
+  "upload.open": "افتحها",
+  "filter": "تصفية",
+  "tabs.all": "الكل",
+  "tabs.attention": "محتاجة انتباه",
+  "tabs.validated": "سليمة",
+  "tabs.pending": "مستنية اعتماد",
+  "tabs.paid": "مدفوعة",
+  "search": "دوّر بالمورد أو الرقم",
+  "col.number": "رقم الفاتورة",
+  "col.vendor": "المورد",
+  "col.date": "التاريخ",
+  "col.amount": "الإجمالي",
+  "col.status": "الحالة",
+  "col.issues": "ملاحظات"
 }

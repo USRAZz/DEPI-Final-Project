@@ -17,8 +17,14 @@
   "pending.action": "إجراء",
   "pending.review": "مراجعة",
   "alerts.title": "تنبيهات",
-  "alerts.duplicateTitle": "فاتورة ممكن تكون مكررة",
-  "alerts.duplicateBody": "Nile Paper · نفس الرقم والمبلغ اتدفعوا في ١٢ أكتوبر",
   "alerts.bankTitle": "طلب تغيير حساب بنكي",
-  "alerts.bankBody": "Egyptian Packaging · الحساب الجديد معلّق ٤٨ ساعة"
+  "actions.upload": "ارفع فاتورة",
+  "actions.export": "ملف البنك (CSV)",
+  "kpi.none": "مفيش حاجة",
+  "pending.all": "كل الطلبات",
+  "pending.empty": "مفيش مدفوعات مستنية اعتماد.",
+  "alerts.none": "مفيش تنبيهات دلوقتي.",
+  "alerts.invoiceTitle": "فاتورة عليها تنبيه · {{vendor}}",
+  "alerts.bankBody": "{{vendor}} · الحساب الجديد معلّق ٤٨ ساعة",
+  "chart.title": "المدفوع آخر الشهور (ج.م)"
 }

@@ -1,7 +1,9 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { AuthProvider } from '../../app/auth'
 import { LanguageProvider } from '../../app/i18n'
+import { installFakeApi } from '../../test/fakeApi'
 import { ReportsPage } from './ReportsPage'
 
 const REPORT = {
@@ -14,10 +16,13 @@ afterEach(() => vi.unstubAllGlobals())
 
 describe('reports page', () => {
   it('asks the api for a report and shows its sections, quality and models', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => REPORT })
+    const api = installFakeApi()
+    api.signInAs('karim')
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) =>
+      url === '/api/reports' ? new Response(JSON.stringify(REPORT), { status: 200 }) : api.fetchMock(url, init))
     vi.stubGlobal('fetch', fetchMock)
     localStorage.setItem('securefin.lang', 'en')
-    render(<LanguageProvider><ReportsPage /></LanguageProvider>)
+    render(<LanguageProvider><AuthProvider><ReportsPage /></AuthProvider></LanguageProvider>)
 
     await userEvent.type(screen.getByLabelText('Report request'), 'October report')
     const create = screen.getByRole('button', { name: 'Create report' })
@@ -28,8 +33,9 @@ describe('reports page', () => {
     expect(screen.getByText('Checked')).toBeInTheDocument()
     expect(screen.getByText(/google\/gemini-2.5-flash ×4/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Print / save as PDF' })).toBeInTheDocument()
-    const [url, init] = fetchMock.mock.calls[0]
+    const [url, init] = fetchMock.mock.calls.find(([u]) => u === '/api/reports')!
     expect(url).toBe('/api/reports')
-    expect(JSON.parse(init.body)).toEqual({ request: 'October report' })
+    expect(JSON.parse(String(init!.body))).toEqual({ request: 'October report' })
+    expect((init!.headers as Record<string, string>).Authorization).toBe('Bearer token-1')
   })
 })

@@ -18,7 +18,7 @@ const CURRENCY_AR: Record<Currency, string> = { EGP: 'ج.م', USD: 'دولار',
 /** Money arrives from the API as a decimal string; it is only converted to a number for display. */
 export function formatMoney(money: Money, lang: string) {
   const amount = formatNumber(Number(money.amount), lang, 2)
-  return lang === 'ar' ? `${amount} ${CURRENCY_AR[money.currency]}` : `${money.currency} ${amount}`
+  return lang === 'ar' ? `${amount} ${CURRENCY_AR[money.currency] ?? money.currency}` : `${money.currency} ${amount}`
 }
 
 export function formatDate(iso: string, lang: string) {
@@ -38,4 +38,15 @@ export function maskIban(iban: string) {
 /** A record id for people to read, e.g. displayId('PR', 187) gives "PR-0187". */
 export function displayId(prefix: string, id: number) {
   return `${prefix}-${String(id).padStart(4, '0')}`
+}
+
+/** An amount and currency as the api sends them (decimal string + code). */
+export function formatAmount(amount: string | number, currency: string, lang: string) {
+  return formatMoney({ amount: String(amount), currency: (currency as Currency) ?? 'EGP' }, lang)
+}
+
+/** "2026-11" -> "Nov 2026" / "نوفمبر ٢٠٢٦" */
+export function formatMonth(month: string, lang: string) {
+  const [y, m] = month.split('-').map(Number)
+  return new Intl.DateTimeFormat(locale(lang), { month: 'short', year: 'numeric' }).format(new Date(Date.UTC(y, m - 1, 15)))
 }

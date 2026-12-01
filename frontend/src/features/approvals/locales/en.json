@@ -1,4 +1,9 @@
 {
   "title": "Approvals",
-  "empty": "Nothing to show yet."
+  "subtitle": "Payment requests waiting for a signature. The gateway checks every signature before anything is paid.",
+  "waiting": "Waiting for approval ({{n}})",
+  "none": "Nothing is waiting for your approval.",
+  "ready": "Approved, waiting to be executed ({{n}})",
+  "mine": "Requests you created ({{n}})",
+  "mineNote": "You cannot approve a request you created (maker-checker)."
 }
