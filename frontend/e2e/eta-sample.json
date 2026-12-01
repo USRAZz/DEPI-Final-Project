@@ -1,0 +1,22 @@
+{
+  "issuer": {"type": "B", "id": "200123456", "name": "Cairo Net"},
+  "receiver": {"type": "B", "id": "300987654", "name": "Delta Trading Co."},
+  "documentType": "I",
+  "documentTypeVersion": "1.0",
+  "dateTimeIssued": "2026-11-20T10:00:00Z",
+  "taxpayerActivityCode": "6110",
+  "internalID": "ETA-SAMPLE-1",
+  "invoiceLines": [
+    {"description": "Internet service November", "itemType": "EGS", "itemCode": "EG-1-1", "unitType": "EA",
+     "quantity": 1, "unitValue": {"currencySold": "EGP", "amountEGP": 2017.54},
+     "salesTotal": 2017.54, "netTotal": 2017.54, "total": 2300.00,
+     "taxableItems": [{"taxType": "T1", "amount": 282.46, "subType": "V009", "rate": 14}]}
+  ],
+  "totalSalesAmount": 2017.54,
+  "totalDiscountAmount": 0,
+  "netAmount": 2017.54,
+  "taxTotals": [{"taxType": "T1", "amount": 282.46}],
+  "extraDiscountAmount": 0,
+  "totalAmount": 2300.00,
+  "status": "Valid"
+}

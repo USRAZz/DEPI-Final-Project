@@ -203,7 +203,9 @@ def test_empty_llm_reply_is_asked_again_once(monkeypatch):
 
     monkeypatch.setenv("OPENAI_API_KEY", "test")
     llm = LLM("openai", "m")
-    reply = lambda text, why: SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=text), finish_reason=why)])
+    def reply(text, why):
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=text), finish_reason=why)])
+
     replies = [reply("", "length"), reply('{"a": 1}', "stop")]
     monkeypatch.setattr(llm, "_create", lambda kw: replies.pop(0))
     assert llm.structured([{"role": "user", "content": "x"}], One).a == 1 and not replies
