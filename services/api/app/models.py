@@ -33,3 +33,16 @@ class Claim(BaseModel):
     employee_id: int
     note: str = Field(default="", max_length=500)
     created_at: datetime
+
+
+class Subscription(BaseModel):
+    """The company's plan (app/billing.py). No row = a trial from the company's creation."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    company_id: int
+    plan: str = Field(pattern=r"^(trial|starter|business|enterprise)$")
+    status: str = Field(pattern=r"^(trialing|active|cancelled)$")
+    started_at: datetime
+    current_period_end: datetime
+    updated_by: int | None = None

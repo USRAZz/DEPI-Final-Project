@@ -1381,3 +1381,43 @@ a.alert:hover {
 .block {
   display: block;
 }
+
+/* Plan & billing: usage against the plan's limits */
+.usage {
+  display: grid;
+  gap: 6px;
+}
+.usage__label {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.9rem;
+}
+.usage__track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--line-soft);
+  overflow: hidden;
+}
+.usage__bar {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--brand);
+}
+.usage__bar--warn {
+  background: var(--warn-line);
+}
+.usage__bar--danger {
+  background: var(--danger);
+}
+.plan__price {
+  font-size: 1.35rem;
+  font-weight: 700;
+  margin: 0 0 8px;
+}
+.plan__list {
+  margin: 0 0 16px;
+  padding-inline-start: 18px;
+  display: grid;
+  gap: 4px;
+}

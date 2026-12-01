@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from securefin_contracts import Company, Language, Role, User
 
 from .auth import EMAIL_PATTERN
+from .billing import require_room
 from .deps import AdminDep, GatewayDep, StoreDep, UserDep
 from .gateway import GatewayUnavailable
 from .passwords import hash_password, temporary_password
@@ -54,6 +55,7 @@ class InviteOut(BaseModel):
 
 @router.post("/users/invite", status_code=status.HTTP_201_CREATED)
 def invite_user(body: InviteIn, user: AdminDep, store: StoreDep, gateway: GatewayDep) -> InviteOut:
+    require_room(store, user.company_id, "users")
     password = temporary_password()
     try:
         invited = store.add_user(user.company_id, body.email, body.full_name, body.role, body.language,
@@ -81,6 +83,8 @@ def update_user(user_id: int, body: UserUpdateIn, user: AdminDep, store: StoreDe
         raise HTTPException(status.HTTP_403_FORBIDDEN, ["you cannot change your own role or deactivate yourself"])
     if not changes:
         return target
+    if changes.get("is_active") is True and not target.is_active:
+        require_room(store, user.company_id, "users")  # turning a user back on takes a seat
     updated = store.update_user(user_id, **changes)
     record_event(gateway, user, "user_update", "updated",
                  {"user_id": user_id, **{k: (v.value if hasattr(v, "value") else v) for k, v in changes.items()}})

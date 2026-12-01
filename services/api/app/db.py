@@ -173,6 +173,22 @@ class InvoiceFileRow(Base):
     created_at: Mapped[datetime] = mapped_column(Timestamp)
 
 
+class SubscriptionRow(Base):
+    """The company's plan; no row = trial (services/api/app/billing.py)."""
+
+    __tablename__ = "subscriptions"
+    __table_args__ = (
+        CheckConstraint("plan IN ('trial', 'starter', 'business', 'enterprise')", name="ck_subscriptions_plan"),
+        CheckConstraint("status IN ('trialing', 'active', 'cancelled')", name="ck_subscriptions_status"),
+    )
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), primary_key=True)
+    plan: Mapped[str] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(20))
+    started_at: Mapped[datetime] = mapped_column(Timestamp)
+    current_period_end: Mapped[datetime] = mapped_column(Timestamp)
+    updated_by: Mapped[int | None] = mapped_column(Id)
+
+
 class EmployeePayeeRow(Base):
     """An employee's reimbursement payee: a vendor record (with the usual bank-account hold and confirmation)."""
 

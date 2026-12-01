@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .admin import router as admin_router
 from .assistant import router as assistant_router
 from .auth import router as auth_router
+from .billing import router as billing_router
 from .eta import router as eta_router
 from .gateway import Gateway, build_gateway
 from .invoices import router as invoices_router
@@ -42,6 +43,7 @@ def create_app(store: DataStore | None = None, gateway: Gateway | None = None) -
     app.include_router(invoices_router)
     app.include_router(eta_router)
     app.include_router(reimbursements_router)
+    app.include_router(billing_router)
     app.include_router(vendors_router)
     app.include_router(admin_router)
     app.include_router(assistant_router)

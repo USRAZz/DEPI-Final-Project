@@ -156,6 +156,9 @@ def ingest(store: DataStore, gateway, caller: Uploader, body: bytes, suffix: str
         raise HTTPException(status.HTTP_409_CONFLICT,
                             {"message": "this file was already uploaded", "invoice_id": existing.id})
 
+    from .billing import require_room
+
+    require_room(store, caller.company_id, "invoices")  # 402 when the plan's monthly invoices are used up
     extracted = _extract(body, suffix, content_type)
     issues: list[str] = []
     fields: InvoiceData | None = None

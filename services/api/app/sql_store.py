@@ -40,10 +40,11 @@ from .db import (
     PaymentRequestRow,
     PaymentRiskRow,
     ReimbursementClaimRow,
+    SubscriptionRow,
     UserRow,
     VendorRow,
 )
-from .models import Claim, PaymentRecord
+from .models import Claim, PaymentRecord, Subscription
 from .store import ApprovalEntry, DuplicateRecord, PaymentStateConflict, Store, same_invoice_no
 
 
@@ -282,6 +283,23 @@ class SqlStore:
                              .order_by(func.lower(VendorRow.name)))
             return [_vendor(r) for r in rows]
 
+    def subscription(self, company_id: int) -> Subscription | None:
+        row = self._tenant_one(company_id, select(SubscriptionRow).where(SubscriptionRow.company_id == company_id))
+        if row is None:
+            return None
+        return Subscription(company_id=row.company_id, plan=row.plan, status=row.status,
+                            started_at=_utc(row.started_at), current_period_end=_utc(row.current_period_end),
+                            updated_by=row.updated_by)
+
+    def set_subscription(self, sub: Subscription) -> None:
+        with self._tenant(sub.company_id) as s:
+            row = s.get(SubscriptionRow, sub.company_id)
+            if row is None:
+                s.add(SubscriptionRow(**sub.model_dump()))
+            else:
+                for k, v in sub.model_dump().items():
+                    setattr(row, k, v)
+
     def employee_vendor(self, company_id: int, user_id: int) -> int | None:
         row = self._tenant_one(company_id, select(EmployeePayeeRow).where(
             EmployeePayeeRow.company_id == company_id, EmployeePayeeRow.user_id == user_id))
@@ -460,6 +478,7 @@ def _insert_all(s: Session, data: Store) -> None:
     s.flush()
     s.add_all(PaymentRiskRow(payment_request_id=rid, **r.model_dump(mode="json"))
               for rid, r in data.risks.items())
+    s.add_all(SubscriptionRow(**sub.model_dump()) for sub in data.subscriptions.values())
     created = datetime.now(UTC).replace(microsecond=0)
     s.add_all(InvoiceFileRow(company_id=company_id, file_sha256=sha, content_type=content_type, content=content,
                              created_at=created)

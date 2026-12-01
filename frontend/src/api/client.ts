@@ -4,6 +4,7 @@ import type {
   AccountView,
   AuditLog,
   AuthConfig,
+  BillingView,
   BankChangeView,
   ClaimView,
   Company,
@@ -124,6 +125,10 @@ export function uploadInvoice(file: File) {
   form.append('file', file)
   return request<InvoiceView>('/v1/invoices/upload', { method: 'POST', body: form })
 }
+// Plan & billing
+export const getBilling = () => request<BillingView>('/billing')
+export const chooseBillingPlan = (plan: string) => post<BillingView>('/billing/plan', { plan })
+
 // Expense reimbursement: my payee account (held, then confirmed by a second person) and my receipts
 export const getMyPayee = () => request<PayeeView>('/me/reimbursement-account')
 export const setMyPayee = (bank_name: string, iban: string) => post<PayeeView>('/me/reimbursement-account', { bank_name, iban })

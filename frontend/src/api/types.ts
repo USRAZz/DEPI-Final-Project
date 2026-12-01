@@ -126,6 +126,23 @@ export interface ClaimView {
   payment_status: InvoiceStatus | null
 }
 
+/** GET /billing (services/api/app/billing.py). */
+export interface BillingPlan {
+  key: 'trial' | 'starter' | 'business' | 'enterprise'
+  price_egp: string | null
+  users: number | null
+  invoices_per_month: number | null
+  assistant: boolean
+}
+export interface BillingView {
+  plan: BillingPlan
+  status: 'trialing' | 'active' | 'expired' | 'cancelled'
+  period_end: string
+  usage: { users: number; invoices_this_month: number }
+  plans: BillingPlan[]
+  payment_note: string
+}
+
 /** One document of POST /v1/invoices/import-eta. */
 export interface EtaImportResult {
   index: number

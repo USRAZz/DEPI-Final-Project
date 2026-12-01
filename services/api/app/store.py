@@ -32,7 +32,7 @@ from securefin_contracts import (
     Vendor,
 )
 
-from .models import Claim, PaymentRecord
+from .models import Claim, PaymentRecord, Subscription
 from .passwords import demo_password_hash
 
 T = TypeVar("T")
@@ -105,6 +105,9 @@ class DataStore(Protocol):
     def add_bank_account(self, company_id: int, vendor_id: int, bank_name: str, iban: str, requested_by: int,
                          hold_until: datetime) -> BankAccount: ...  # always ON_HOLD
     def verify_account(self, account_id: int, verified_by: int) -> None: ...
+    # -- billing
+    def subscription(self, company_id: int) -> Subscription | None: ...
+    def set_subscription(self, sub: Subscription) -> None: ...
     # -- expense reimbursement (an employee's payee is a vendor record; a claim points at the receipt's invoice)
     def employee_vendor(self, company_id: int, user_id: int) -> int | None: ...
     def link_employee_vendor(self, company_id: int, user_id: int, vendor_id: int) -> None: ...
@@ -150,6 +153,7 @@ class Store:
     passwords: dict[int, str] = field(default_factory=dict)
     employee_payees: dict[tuple[int, int], int] = field(default_factory=dict)  # (company, user) -> vendor
     claims: dict[int, Claim] = field(default_factory=dict)
+    subscriptions: dict[int, Subscription] = field(default_factory=dict)
     _pay_lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
     # -- reads -----------------------------------------------------------------
@@ -286,6 +290,12 @@ class Store:
 
     def company_vendors(self, company_id: int) -> list[Vendor]:
         return sorted((v for v in self.vendors.values() if v.company_id == company_id), key=lambda v: v.name.lower())
+
+    def subscription(self, company_id: int) -> Subscription | None:
+        return self.subscriptions.get(company_id)
+
+    def set_subscription(self, sub: Subscription) -> None:
+        self.subscriptions[sub.company_id] = sub
 
     def employee_vendor(self, company_id: int, user_id: int) -> int | None:
         return self.employee_payees.get((company_id, user_id))
@@ -491,6 +501,11 @@ def seeded_store() -> Store:
     s.risks[PR_189] = RiskScore(score=8, level=RiskLevel.LOW, model_version="rules-0.1")
     s.risks[PR_190] = RiskScore(score=12, level=RiskLevel.LOW, model_version="rules-0.1")
     attach_sample_files(s)
+    # the sample company is on Business, so the demo never runs into the end of a trial
+    period_end = datetime.now(UTC).replace(microsecond=0) + timedelta(days=30)
+    for company, plan in ((DELTA, "business"), (OTHER, "starter")):
+        s.subscriptions[company] = Subscription(company_id=company, plan=plan, status="active",
+                                                started_at=_at("2026-10-01T09:00:00"), current_period_end=period_end)
     return s
 
 

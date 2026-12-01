@@ -26,6 +26,7 @@ from fastapi import APIRouter, Body, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from securefin_contracts import InvoiceData, InvoiceSource, InvoiceStatus, LineItem
 
+from .billing import require_room
 from .deps import FinanceDep, GatewayDep, StoreDep
 from .invoices import _match_vendor, _view
 from .routes import record_event
@@ -171,6 +172,11 @@ def import_eta(body: Annotated[Any, Body()], user: FinanceDep, store: StoreDep, 
                     "POSSIBLE_DUPLICATE"}
         state = InvoiceStatus.FLAGGED if blocking & set(issues) else InvoiceStatus.VALIDATED
 
+        try:
+            require_room(store, user.company_id, "invoices")
+        except HTTPException as limit:
+            results.append(ImportResult(index=index, ok=False, errors=list(limit.detail)))
+            continue
         pdf = _pdf(doc, company.name if company else "", fields.currency)
         sha = hashlib.sha256(pdf).hexdigest()
         if (existing := store.invoice_by_sha(user.company_id, sha)) is not None:
