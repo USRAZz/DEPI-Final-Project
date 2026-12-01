@@ -3,8 +3,11 @@
     python scripts/dev_stack.py            # api 8000, agent 8001, gateway 8002, risk 8003, extractor 8004
     cd frontend && npm run dev             # http://localhost:5173 (proxies /api to :8000)
 
-Stores are in memory (no DATABASE_URL), so every start begins from the sample data. Service tokens are random per run
-unless they are set in .env / the environment; LLM keys (OPENROUTER_API_KEY, GROQ_API_KEY, ...) are read from .env.
+With DATABASE_URL in .env the api and the gateway use that PostgreSQL database (migrate and seed it first:
+cd services/api && python -m alembic upgrade head && python -m app.seed); --memory, or no DATABASE_URL, keeps every
+store in memory, so each start begins from the sample data. Service tokens are random per run unless they are set in
+.env / the environment (with a database, set APPROVAL_HMAC_KEY so approvals verify across restarts); LLM keys
+(OPENROUTER_API_KEY, GROQ_API_KEY, ...) are read from .env.
 Ctrl+C stops everything.
 """
 import os
@@ -51,7 +54,17 @@ def main() -> int:
     }
     url = {name: f"http://127.0.0.1:{port}" for name, port in PORTS.items()}
     common = {**base, **shared, "PYTHONPATH": str(ROOT), "PYTHONUTF8": "1"}
-    common.pop("DATABASE_URL", None)  # in-memory stores: every service on its own sample data
+    from urllib.parse import urlsplit
+    db = "" if "--memory" in sys.argv[1:] else common.get("DATABASE_URL", "")
+    if db:
+        if "APPROVAL_HMAC_KEY" not in base:
+            print("DATABASE_URL is set but APPROVAL_HMAC_KEY is not: put a fixed one in .env (approvals are stored)")
+            return 2
+        parts = urlsplit(db)
+        print(f"database   {parts.hostname}{parts.path}")  # never the user name or password
+    else:
+        common.pop("DATABASE_URL", None)  # in-memory stores: every service on its own sample data
+        print("database   none (in-memory sample data)")
     per_service = {
         "api": {"GATEWAY_URL": url["gateway"], "AGENT_URL": url["agent"], "EXTRACTOR_URL": url["extractor"],
                 "UPLOAD_DIR": str(ROOT / ".local" / "uploads"), "DEV_LOGIN": base.get("DEV_LOGIN", "0")},

@@ -51,10 +51,16 @@ frontend build.
 python -m venv .venv; .venv\Scripts\activate
 pip install -e contracts -r services/api/requirements-dev.txt -r services/gateway/requirements-dev.txt `
   -r services/risk/requirements-dev.txt -r services/agent/requirements-dev.txt -r services/extractor/requirements-dev.txt
-python scripts/dev_stack.py          # the five services on 8000-8004, wired like docker-compose, in-memory data
+python scripts/dev_stack.py          # the five services on 8000-8004, wired like docker-compose (--memory: no database)
 cd frontend; npm install; npm run dev   # http://localhost:5173
 python scripts/e2e_smoke.py          # upload -> gateway -> 2 HMAC approvals -> execute-check -> bank CSV -> audit (30 checks)
 ```
+
+**Local database.** With `DATABASE_URL` in `.env`, `dev_stack.py` runs the api and the gateway on that PostgreSQL
+database, and the data survives restarts; without it (or with `--memory`) every start is fresh sample data. Use a
+database of its own, never the site's: on the same Neon server, `CREATE DATABASE securefin_dev`, then
+`cd services/api; $env:DATABASE_URL="<its direct URL>"; python -m alembic upgrade head; python -m app.seed`. Also put
+fixed `APPROVAL_HMAC_KEY` and `JWT_SECRET` values in `.env` (approvals are signed and stored).
 
 Sample users (sample data only): `karim@example.com` (Admin), `mona@example.com` (Approver), `sara@example.com`
 (Accountant), `viewer@example.com` (Viewer); password `SecureFin@2026`. Sign-in is a JWT (`POST /auth/login`);
