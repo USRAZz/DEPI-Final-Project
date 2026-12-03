@@ -230,7 +230,8 @@ def execute_check_endpoint(req: ExecuteCheckRequest) -> ExecuteCheckResult:
     return result
 
 
-@app.post("/v1/bank-changes/propose", response_model=BankChangeResult)
+@app.post("/v1/bank-changes/propose", response_model=BankChangeResult,
+          dependencies=[Depends(require_service_token)])
 def bank_change_propose(req: BankChangeProposal) -> BankChangeResult:
     """A vendor bank account was added or replaced. The answer is BLOCK or a 48 hour hold, never ALLOW.
 
@@ -244,7 +245,8 @@ def bank_change_propose(req: BankChangeProposal) -> BankChangeResult:
     return result
 
 
-@app.post("/v1/bank-changes/{bank_account_id}/review", response_model=BankChangeResult)
+@app.post("/v1/bank-changes/{bank_account_id}/review", response_model=BankChangeResult,
+          dependencies=[Depends(require_service_token)])
 def bank_change_review(bank_account_id: int, req: BankChangeReview) -> BankChangeResult:
     """A second person confirms (approve=true) or rejects a held account. ALLOW means the api may set new_status."""
     if req.bank_account_id != bank_account_id:

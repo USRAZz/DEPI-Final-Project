@@ -11,7 +11,12 @@ AUTH_BODY = {"user_id": 7, "role": "viewer", "company_id": 1, "request_id": "r1"
 APPROVAL_BODY = {"payment_request_id": 1, "approver_id": 10, "approve": True, "approver_role": "approver",
                  "company_id": 1}
 EXECUTE_BODY = {"payment_request_id": 1, "requested_by": 7, "company_id": 1}
-ROUTES = [("/v1/authorize", AUTH_BODY), ("/v1/approvals/1", APPROVAL_BODY), ("/v1/execute-check", EXECUTE_BODY)]
+BANK_PROPOSE_BODY = {"user_id": 7, "role": "accountant", "company_id": 1, "vendor_id": 3, "bank_account_id": 5}
+BANK_REVIEW_BODY = {"bank_account_id": 5, "vendor_id": 3, "company_id": 1, "reviewer_id": 10, "reviewer_role": "approver",
+                    "approve": True, "requested_by": 7, "account_status": "on_hold",
+                    "account_hold_until": "2000-01-01T00:00:00+00:00"}
+ROUTES = [("/v1/authorize", AUTH_BODY), ("/v1/approvals/1", APPROVAL_BODY), ("/v1/execute-check", EXECUTE_BODY),
+          ("/v1/bank-changes/propose", BANK_PROPOSE_BODY), ("/v1/bank-changes/5/review", BANK_REVIEW_BODY)]
 
 
 @pytest.fixture(autouse=True)
