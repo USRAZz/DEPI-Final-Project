@@ -93,6 +93,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
+      # tests/test_backup_restore.py runs here too: the runner's newer pg_dump writes SET transaction_timeout,
+      # which a PostgreSQL 16 server rejects on restore, so use the client that matches the server (as backup-drill.yml).
+      - name: PostgreSQL 16 client tools (pg_dump must match the server)
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq postgresql-client-16
+          echo /usr/lib/postgresql/16/bin >> "$GITHUB_PATH"
       - run: >-
           pip install ./contracts pytest
           -r services/api/requirements.txt -r services/gateway/requirements.txt
