@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 
 from .actions import ProposedAction
 from .common import ApprovalStatus, Decision, InvoiceStatus, Role
+from .vendors import BankAccountStatus
 
 
 class AuthorizeRequest(BaseModel):
@@ -53,6 +54,11 @@ class PaymentRequestInfo(BaseModel):
     currency: str = Field(pattern=r"^[A-Z]{3}$")
     status: InvoiceStatus
     created_at: datetime
+    # The account this payment would be sent to. Optional so an older api still parses, but the gateway
+    # refuses to approve or release a payment without a verified account (fail closed).
+    bank_account_id: int | None = None
+    bank_account_status: BankAccountStatus | None = None
+    bank_account_hold_until: datetime | None = None
 
 
 class ApprovalResult(BaseModel):
@@ -74,3 +80,38 @@ class ExecuteCheckResult(BaseModel):
     allowed: bool
     reasons: list[str] = Field(default_factory=list)
     audit_entry_id: int | None = None
+
+
+class BankChangeProposal(BaseModel):
+    """The api asks: may this user add or replace a vendor's bank account? The IBAN is never sent to the gateway."""
+
+    user_id: int
+    role: Role
+    company_id: int
+    vendor_id: int = Field(gt=0)
+    bank_account_id: int = Field(gt=0, description="The new account row, created by the api in status on_hold")
+    reason: str = Field(default="", max_length=500)
+
+
+class BankChangeReview(BaseModel):
+    """A second person confirms or rejects a held account. The api fills the account facts from its own database."""
+
+    bank_account_id: int = Field(gt=0)
+    vendor_id: int = Field(gt=0)
+    company_id: int
+    reviewer_id: int
+    reviewer_role: Role
+    approve: bool
+    comment: str = Field(default="", max_length=500)
+    requested_by: int = Field(description="Who proposed the account (bank_accounts.requested_by)")
+    account_status: BankAccountStatus
+    account_hold_until: datetime | None = None
+
+
+class BankChangeResult(BaseModel):
+    """The gateway only decides. The api applies new_status to bank_accounts; the gateway cannot write that table."""
+
+    decision: Decision
+    new_status: BankAccountStatus | None = None
+    hold_until: datetime | None = None
+    reasons: list[str] = Field(default_factory=list)
