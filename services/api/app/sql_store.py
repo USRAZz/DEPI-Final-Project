@@ -417,7 +417,7 @@ class SqlStore:
     def add_payment_request(self, **fields) -> PaymentRecord:
         draft = PaymentRecord(id=0, **fields)
         with self._session.begin() as s:
-            row = PaymentRequestRow(**{**draft.model_dump(mode="python", exclude={"id"}), "status": draft.status.value})
+            row = PaymentRequestRow(**{**draft.model_dump(mode="python", exclude={"id"} | ACCOUNT_FACTS), "status": draft.status.value})
             s.add(row)
             s.flush()
             return _payment(row)
