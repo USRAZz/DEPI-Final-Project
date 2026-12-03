@@ -152,7 +152,11 @@ def get_payment_info(request_id: int, store: StoreDep) -> PaymentRequestInfo:
     request = store.payment_request_by_id(request_id)
     if request is None:
         raise _not_found("payment request")
-    return request.info()
+    account = store.bank_account(request.bank_account_id, request.company_id)
+    return request.info().model_copy(update={
+        "bank_account_status": account.status if account else None,
+        "bank_account_hold_until": account.hold_until if account else None,
+    })
 
 
 @router.get("/payment-requests/{request_id}")

@@ -36,7 +36,7 @@ from .db import (
     UserRow,
     VendorRow,
 )
-from .models import PaymentRecord
+from .models import ACCOUNT_FACTS, PaymentRecord
 from .store import ApprovalEntry, PaymentStateConflict, Store
 
 
@@ -255,7 +255,8 @@ def _insert_all(s: Session, data: Store) -> None:
         s.add(InvoiceRow(**{**inv.model_dump(mode="json"), "created_at": inv.created_at}))
         s.flush()
         s.add_all(_line_items(inv))
-    s.add_all(PaymentRequestRow(**dumped(p, status=p.status.value)) for p in data.payment_requests.values())
+    s.add_all(PaymentRequestRow(**{**p.model_dump(mode="python", exclude=ACCOUNT_FACTS), "status": p.status.value})
+              for p in data.payment_requests.values())
     s.flush()
     s.add_all(PaymentRiskRow(payment_request_id=rid, **r.model_dump(mode="json"))
               for rid, r in data.risks.items())
