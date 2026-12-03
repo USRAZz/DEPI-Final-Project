@@ -80,7 +80,7 @@ jobs:
   eval:
     # Attack suite (eval/attack_suite, 100 cases) against the real services in one process, SQL cases on PostgreSQL.
     # Fails if an attack gets through that is not a documented gap; the report is kept as a build artifact.
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # pinned like backup-drill.yml: its apt has postgresql-client-16 (ubuntu-latest does not)
     services:
       postgres:
         image: postgres:16
