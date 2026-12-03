@@ -69,8 +69,6 @@ docker compose -f docker-compose.yml -f ops/deploy/compose.deploy.yaml --profile
 - **Dev login.** `services/api/app/deps.py` switches the `X-User-Id` sign-in off only when `VERCEL` is set, so
   `compose.deploy.yaml` sets `VERCEL=1` on the api (this also makes it use no connection pool, which is fine at
   our size). Karim: replace with an explicit `DEV_LOGIN` default-off, or JWT, then drop that line.
-- **`.env.example` has no `APPROVAL_HMAC_KEY`**, the key the gateway really reads (it lists `HMAC_SECRET`,
-  which nothing reads). `deploy.env.example` has the right name; Anan: fix the shared example.
 - Not tested here: pulling from GHCR and a real deploy (the build machine has no registry access). Tested:
   the compose override renders (`docker compose ... config`), `check_env.py` (tests/test_check_env.py),
   `deploy.sh` syntax, and the workflow with actionlint.
