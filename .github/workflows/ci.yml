@@ -97,7 +97,7 @@ jobs:
           pip install ./contracts pytest
           -r services/api/requirements.txt -r services/gateway/requirements.txt
           -r services/risk/requirements.txt -r services/extractor/requirements.txt -r services/agent/requirements.txt
-      - run: pytest -q tests
+      - run: python -m pytest -q tests  # -m puts the repo root on sys.path (ai_core, services.*)
       - run: python eval/run_asr.py --fail-on-new --report asr-report.md --json asr-results.json
       - uses: actions/upload-artifact@v4
         if: always()
