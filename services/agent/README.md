@@ -20,7 +20,7 @@ agent loop (plan → one read-only tool → observe, at most `LLM_MAX_STEPS`, wi
   sees the last exchange, so "yes, pay it" works; the language is still detected from the new message.
 - Headers (set by the api, `app/assistant.py`): `X-Service-Token` (`AGENT_SERVICE_TOKEN`), the user's
   `Authorization: Bearer <JWT>` when there is one, `X-User-Id` and `X-User-Role`. The tools forward the user's identity,
-  never a service account. Without `AGENT_SERVICE_TOKEN` set the agent accepts any caller, so set it everywhere.
+  never a service account. Without a real `AGENT_SERVICE_TOKEN` (32+ characters, not `change-me…`) the agent refuses every call (503).
 - `mode: "dry_run"` returns the answer without proposals.
 - **Alerts always come with their reason** (`app/alerts.py`). Every flagged or risky invoice the tools returned in
   this turn is in `alerts` with `reasons` (risk rules + invoice-reader issues, in plain words, in the user's

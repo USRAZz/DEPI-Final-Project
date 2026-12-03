@@ -11,6 +11,15 @@ LLM_SETTINGS = re.compile(
 
 
 @pytest.fixture(autouse=True)
+def no_service_token_check_by_default():
+    """Most tests call the endpoints directly; the service-token tests remove this override."""
+    from app import main
+    main.app.dependency_overrides[main.require_caller] = lambda: None
+    yield
+    main.app.dependency_overrides.clear()
+
+
+@pytest.fixture(autouse=True)
 def no_developer_llm_settings(monkeypatch):
     for name in list(os.environ):
         if LLM_SETTINGS.match(name):
