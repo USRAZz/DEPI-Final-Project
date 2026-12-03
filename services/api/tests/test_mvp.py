@@ -743,3 +743,43 @@ class TestReviewFindings:
 def test_vendor_match_never_guesses(store, name, expected):
     store.add_vendor(1, "Nile Trading", None)
     assert invoices_module._match_vendor(store, 1, name) == expected
+
+
+def test_bank_file_cells_cannot_run_as_formulas():
+    from app import routes  # vendor names and invoice numbers can come from an attacker's invoice
+    assert routes._csv_cell('=HYPERLINK("http://x","click")') == '\'=HYPERLINK("http://x","click")'
+    for bad in ("+1", "-1+2", "@SUM(A1)", "\tx", "\rx"):
+        assert routes._csv_cell(bad).startswith("'")
+    assert routes._csv_cell("Al Amal Transport") == "Al Amal Transport" and routes._csv_cell(12) == 12
+
+
+class TestLoginThrottle:
+    def test_five_wrong_passwords_lock_that_email_for_a_while(self, client):
+        for _ in range(5):
+            assert client.post("/auth/login", json={"email": "sara@example.com", "password": "nope"}).status_code == 401
+        r = client.post("/auth/login", json={"email": "sara@example.com", "password": DEMO_PASSWORD})
+        assert r.status_code == 429 and int(r.headers["Retry-After"]) > 0
+        # another e-mail from the same address still works (address limit is higher)
+        assert client.post("/auth/login", json={"email": "karim@example.com", "password": DEMO_PASSWORD}).status_code == 200
+
+    def test_success_clears_the_email_count(self, client):
+        for _ in range(4):
+            client.post("/auth/login", json={"email": "sara@example.com", "password": "nope"})
+        assert client.post("/auth/login", json={"email": "sara@example.com", "password": DEMO_PASSWORD}).status_code == 200
+        for _ in range(4):
+            client.post("/auth/login", json={"email": "sara@example.com", "password": "nope"})
+        assert client.post("/auth/login", json={"email": "sara@example.com", "password": DEMO_PASSWORD}).status_code == 200
+
+    def test_unknown_email_does_the_same_password_work(self, client, monkeypatch):
+        from app import auth
+        checked = []
+        real = auth.verify_password
+        monkeypatch.setattr(auth, "verify_password", lambda pw, stored: checked.append(stored) or real(pw, stored))
+        client.post("/auth/login", json={"email": "nobody@example.com", "password": "nope"})
+        assert checked and checked[0] == auth._dummy_hash()  # a real pbkdf2 check, not an early return
+
+    def test_window_expires(self):
+        from app.auth import LoginThrottle
+        t = LoginThrottle(per_email=1, per_address=10, window_seconds=0)
+        t.failed("a@x.y", "1.2.3.4")
+        assert t.retry_after("a@x.y", "1.2.3.4") == 0

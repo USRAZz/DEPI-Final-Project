@@ -380,6 +380,14 @@ CSV_COLUMNS = ["reference", "payment_request_id", "vendor", "bank", "iban", "amo
                "status", "paid_at"]
 
 
+def _csv_cell(value):
+    """Vendor names and invoice numbers come from uploaded invoices. A cell starting with = + - @ (or tab / CR) runs as
+    a formula in Excel, so it gets a leading apostrophe and is shown as plain text (OWASP CSV injection)."""
+    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + value
+    return value
+
+
 @router.get("/payments/export.csv")
 def export_payments(user: FinanceDep, store: StoreDep, gateway: GatewayDep,
                     status_: str = Query("paid", alias="status", pattern="^(paid|approved)$")) -> StreamingResponse:
@@ -416,7 +424,7 @@ def export_payments(user: FinanceDep, store: StoreDep, gateway: GatewayDep,
     buffer.write("﻿")  # BOM: Excel opens Arabic vendor names correctly
     writer = csv.DictWriter(buffer, fieldnames=CSV_COLUMNS)
     writer.writeheader()
-    writer.writerows(rows)
+    writer.writerows({k: _csv_cell(v) for k, v in row.items()} for row in rows)
     stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M")
     return StreamingResponse(iter([buffer.getvalue()]), media_type="text/csv; charset=utf-8",
                              headers={"Content-Disposition": f'attachment; filename="securefin-{status_}-{stamp}.csv"'})

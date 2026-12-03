@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .admin import router as admin_router
 from .assistant import router as assistant_router
+from .auth import LoginThrottle
 from .auth import router as auth_router
 from .billing import router as billing_router
 from .eta import router as eta_router
@@ -33,6 +34,7 @@ def create_app(store: DataStore | None = None, gateway: Gateway | None = None) -
     app = FastAPI(title="SecureFin API", version="0.2.0")
     app.state.store = store or default_store()
     app.state.gateway = gateway or build_gateway()
+    app.state.login_throttle = LoginThrottle()
     # The screens call the api through their own origin (/api proxy). CORS only for origins named on purpose.
     origins = [o.strip() for o in os.environ.get("CORS_ORIGINS", "").split(",") if o.strip()]
     if origins:

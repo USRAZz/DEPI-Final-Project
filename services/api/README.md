@@ -38,7 +38,7 @@ The frontend reaches these under `/api`; the dev proxy removes that prefix. Full
 
 Sign-in: `Authorization: Bearer <JWT>` from `/auth/login`. The `X-User-Id: <id>` development login is off unless
 `DEV_LOGIN=1` is set (the tests and the ASR harness set it); anyone who can reach port 8000 can then act as any user,
-so use it on this machine only. There is no rate limiting on `/auth/login` yet.
+so use it on this machine only. `/auth/login` allows 5 failed tries per e-mail and 20 per client address in 15 minutes (then 429 with `Retry-After`; in memory, per api process), and an unknown e-mail takes as long as a wrong password.
 
 Execution re-checks the request's status under a lock (`mark_paid`), so two concurrent executes never both pay (the
 second gets 409), and a payment request's bank account must be verified **and** belong to the request's vendor.
