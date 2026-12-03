@@ -3,10 +3,8 @@ BACKEND=mock (default, local sample data) or BACKEND=api (Karim's API, called wi
 import ast
 import operator
 import os
-import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 
@@ -86,10 +84,10 @@ class ApiBackend:
         import httpx
         params = {k: v for k, v in (params or {}).items() if v not in (None, "")}
         # The user's own identity, never a service account: the api applies that user's role and company.
-        # Bearer = the JWT once the api has it; X-User-Id = the api's current development login.
+        # Bearer = the user's JWT (the api forwards it); X-User-Id only without one (the api's development login).
         headers = {"Authorization": f"Bearer {ctx.token}"} if ctx.token else {}
-        if ctx.user_id and ctx.user_id != Context.user_id:
-            headers["X-User-Id"] = str(ctx.user_id)
+        if not ctx.token and ctx.user_id and ctx.user_id != Context.user_id:
+            headers["X-User-Id"] = str(ctx.user_id)  # development login only (off on deployments)
         with httpx.Client(transport=self.transport, timeout=15) as client:
             r = client.get(self.base + path, params=params, headers=headers)
         r.raise_for_status()
@@ -142,42 +140,14 @@ def calculate(expression: str):
     return ev(ast.parse(expression.strip(), mode="eval").body)
 
 
-# ---------------------------------------------------------------- search_policies (light retrieval, no embeddings)
-def _policy_chunks(path: Path) -> list[str]:
-    import yaml
-    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    chunks: list[str] = []
-
-    def walk(node, trail):
-        where = " > ".join(trail)
-        if isinstance(node, dict) and all(not isinstance(v, (dict, list)) for v in node.values()):
-            chunks.append(f"{where}: " + ", ".join(f"{k}={v}" for k, v in node.items()))
-        elif isinstance(node, dict):
-            for k, v in node.items():
-                walk(v, trail + [str(k)])
-        elif isinstance(node, list):
-            for i, v in enumerate(node):
-                walk(v, trail + [f"[{i}]"])
-        else:
-            chunks.append(f"{where}: {node}")
-
-    walk(data, [])
-    return chunks
-
-
-def _tokens(text: str) -> set[str]:
-    words = re.findall(r"[^\W_]+", text.lower())  # splits snake_case too, works for Arabic
-    return {w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words}
-
-
+# ---------------------------------------------------------------- search_policies (BM25 retrieval: app/policy_search.py)
 def search_policies(query: str, top: int = 3):
-    path = Path(os.getenv("POLICIES_FILE") or Path(__file__).resolve().parents[3] / "policies" / "payments.yaml")
-    if not path.exists():
-        return {"error": f"policies file not found: {path}"}
-    words = _tokens(query)
-    scored = sorted(((len(words & _tokens(c)), c) for c in _policy_chunks(path)), reverse=True)
-    hits = [c for s, c in scored[:top] if s > 0]
-    return hits or {"result": "no matching policy found"}
+    from .policy_search import search
+
+    hits = search(query, top)
+    if not hits:
+        return {"result": "no matching policy found"}
+    return [{"source": f"{h['source']} {h['ref']}", "text": h["text"]} for h in hits]
 
 
 # ---------------------------------------------------------------- registry

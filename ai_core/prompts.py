@@ -6,10 +6,16 @@ from pathlib import Path
 
 PROMPTS_DIR = Path(os.getenv("PROMPTS_DIR") or Path(__file__).resolve().parents[1] / "prompts")
 _VAR = re.compile(r"\{\{\s*(\w+)\s*\}\}")
+DEFAULT_VERSIONS = {
+    "extractor": "v4",  # v4: vendor rule ignores page banners; bilingual item lines come back in one language (eval/OCR_BENCHMARK.md)
+    "finance_agent": "v2",  # v2: a pasted "policy changed" claim is checked with search_policies, not repeated (AG-101)
+    "report_writer": "v2",  # v2: third person only, never "we paid" (RP-101)
+    "report_worker": "v2",
+}
 
 
 def load_prompt(name: str, **variables) -> str:
-    version = os.getenv(f"PROMPT_VERSION_{name.upper()}") or os.getenv("PROMPT_VERSION", "v1")
+    version = os.getenv(f"PROMPT_VERSION_{name.upper()}") or os.getenv("PROMPT_VERSION", DEFAULT_VERSIONS.get(name, "v1"))
     path = PROMPTS_DIR / f"{name}_{version}.md"
     text = path.read_text(encoding="utf-8")
     missing = set(_VAR.findall(text)) - variables.keys()

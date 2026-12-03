@@ -136,15 +136,18 @@ def load_data(backend, ctx: Context, start: date, end: date) -> dict:
 
 def compute_facts(key: str, data: dict, backend, ctx: Context, start: date, end: date,
                   lang: str = "en") -> dict:
-    inv = [i for i in data["invoices"] if (i.get("currency") or "EGP") == "EGP"]
+    # an invoice nobody could read yet has no amount or vendor: it is not spending (counted apart, not as 0 / "?")
+    read = [i for i in data["invoices"] if i.get("total_amount") is not None]
+    not_read = len(data["invoices"]) - len(read)
+    inv = [i for i in read if (i.get("currency") or "EGP") == "EGP"]
     pay = list(data["payments"])
     invoiced = sum((_amount(i.get("total_amount")) for i in inv), Decimal("0"))
-    other_currency = len(data["invoices"]) - len(inv)
+    other_currency = len(read) - len(inv)
     if key == "spending_summary":
         paid = sum((_amount(p.get("amount")) for p in pay), Decimal("0"))
         return {"currency": "EGP", "paid_total": _num(paid), "payments_count": len(pay),
                 "invoiced_total": _num(invoiced), "invoices_count": len(inv),
-                "invoices_in_other_currencies": other_currency}
+                "invoices_in_other_currencies": other_currency, "invoices_not_read_yet": not_read}
     if key == "top_vendors":
         by_vendor: dict[str, list] = defaultdict(lambda: [Decimal("0"), 0])
         for i in inv:

@@ -309,3 +309,16 @@ def test_other_errors_are_not_hidden_by_the_fallback(jev):
     client.client.chat.completions.create = create
     with pytest.raises(openai.APIStatusError):
         client.chat([{"role": "user", "content": "hi"}])
+
+
+def test_invoices_not_read_yet_are_not_spending():
+    """An uploaded invoice the reader could not read has no amount or vendor: it is counted apart, never as '?' / 0."""
+    data = {"invoices": [{"id": 1, "vendor_name": "Cairo Net", "total_amount": "2300.00", "currency": "EGP"},
+                         {"id": 2, "vendor_name": None, "total_amount": None, "currency": None},
+                         {"id": 3, "vendor_name": None, "total_amount": None, "currency": None}],
+            "payments": [], "paid_invoice_ids": set()}
+    d = date(2026, 12, 1)
+    vendors = reports.compute_facts("top_vendors", data, None, None, d, d)["vendors"]
+    assert vendors == [{"vendor": "Cairo Net", "total": 2300, "invoices": 1, "share_pct": 100.0}]
+    summary = reports.compute_facts("spending_summary", data, None, None, d, d)
+    assert summary["invoices_count"] == 1 and summary["invoices_not_read_yet"] == 2

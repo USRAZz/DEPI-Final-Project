@@ -192,7 +192,7 @@ class PaddleEngine:
             return texts
 
         entries: list[tuple[float, float, float, float, str]] = []
-        for text, box in zip(texts, boxes):
+        for text, box in zip(texts, boxes, strict=False):
             if not isinstance(box, (list, tuple)) or len(box) < 4:
                 return texts
             x1, y1, x2, y2 = (float(value) for value in box[:4])
@@ -249,7 +249,7 @@ class PaddleEngine:
                 scores = payload.get("rec_scores", [])
                 if not isinstance(boxes, list) or len(boxes) != len(texts):
                     return False
-                for index, (text, box) in enumerate(zip(texts, boxes)):
+                for index, (text, box) in enumerate(zip(texts, boxes, strict=False)):
                     if not text or not isinstance(box, (list, tuple)) or len(box) < 4:
                         continue
                     score = float(scores[index]) if index < len(scores) else 0.0

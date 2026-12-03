@@ -79,7 +79,10 @@ def test_dashboard_counts_and_money_as_string(client):
     assert body["above_limit_count"] == 2
     assert body["flagged_count"] == 1
     assert body["on_hold_count"] == 1
-    assert body["month_spend"] == {"amount": "486250.00", "currency": "EGP"}
+    # computed from the payments paid this month (sample: 2,300 + 6,500), not a fixed figure
+    assert body["month_spend"] == {"amount": "8800.00", "currency": "EGP"}
+    assert body["invoices_paid"] == 2
+    assert {a["kind"] for a in body["alerts"]} == {"invoice", "bank_change"}
     assert body["pending"][0]["request"]["amount"] == "15400.00"
 
 
@@ -239,11 +242,13 @@ class TestPaymentInfoForGateway:
         assert res.json() == {
             "id": PR_187, "company_id": 1, "creator_id": SARA, "invoice_id": INV_0412, "vendor_id": 1,
             "amount": "15400.00", "currency": "EGP", "status": "PENDING_APPROVAL", "created_at": created_at,
+            "bank_account_id": 1, "bank_account_status": "verified", "bank_account_hold_until": None,
         }
 
     def test_sample_requests_are_inside_the_gateways_72_hour_window(self):
         now = datetime.now(UTC)
-        assert all(now - p.created_at < timedelta(hours=72) for p in seeded_store().payment_requests.values())
+        assert all(now - p.created_at < timedelta(hours=72) for p in seeded_store().payment_requests.values()
+                   if p.status.value == "PENDING_APPROVAL")
 
     def test_unknown_payment_is_404(self, client):
         assert client.get("/payments/9999", headers={"X-Service-Token": "test-service-token"}).status_code == 404

@@ -1,9 +1,8 @@
 // Owner: Karim
 import { useState, type FormEvent } from 'react'
-import { getCurrentUser } from '../../api/client'
+import { useAuth } from '../../app/auth'
 import { formatDate, useLanguage, useT } from '../../app/i18n'
 import { Badge, Card, PageHeader } from '../../shared/ui'
-import { useAsync } from '../../shared/useAsync'
 import ar from './locales/ar.json'
 import en from './locales/en.json'
 import { requestReport, type Report } from './reportsApi'
@@ -50,7 +49,7 @@ function ReportView({ report }: { report: Report }) {
 
 export function ReportsPage() {
   const t = useT(messages)
-  const user = useAsync(() => getCurrentUser(), [])
+  const auth = useAuth()
   const [request, setRequest] = useState('')
   const [report, setReport] = useState<Report | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -58,11 +57,11 @@ export function ReportsPage() {
 
   async function generate(e: FormEvent) {
     e.preventDefault()
-    if (!request.trim() || busy || user.status !== 'ready') return
+    if (!request.trim() || busy || auth.status !== 'signed-in') return
     setBusy(true)
     setError(null)
     try {
-      setReport(await requestReport(request.trim(), { id: user.data.id, role: user.data.role }))
+      setReport(await requestReport(request.trim(), { id: auth.user.id, role: auth.user.role }))
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -85,7 +84,7 @@ export function ReportsPage() {
         </label>
         <input id="report-input" dir="auto" value={request} onChange={(e) => setRequest(e.target.value)}
                placeholder={t('placeholder')} maxLength={2000} disabled={busy} style={{ flex: 1 }} />
-        <button type="submit" className="btn btn--primary" disabled={busy || !request.trim() || user.status !== 'ready'}>
+        <button type="submit" className="btn btn--primary" disabled={busy || !request.trim() || auth.status !== 'signed-in'}>
           {busy ? t('working') : t('generate')}
         </button>
       </form>

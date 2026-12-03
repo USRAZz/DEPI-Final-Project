@@ -10,7 +10,15 @@ from typing import Protocol
 
 import httpx
 from pydantic import ValidationError
-from securefin_contracts import ApprovalRequest, ApprovalResult, ExecuteCheckRequest, ExecuteCheckResult
+from securefin_contracts import (
+    ApprovalRequest,
+    ApprovalResult,
+    AuthorizeRequest,
+    Decision,
+    ExecuteCheckRequest,
+    ExecuteCheckResult,
+    GatewayDecision,
+)
 
 DEFAULT_GATEWAY_URL = "http://gateway:8000"  # docker service name; use http://localhost:8002 outside Docker
 TOKEN_ENV = "GATEWAY_SERVICE_TOKEN"  # sent in X-Service-Token; the gateway answers 401/503 without it (= unavailable)
@@ -34,6 +42,10 @@ class ApprovalRefused(Exception):
 class Gateway(Protocol):
     def submit_approval(self, req: ApprovalRequest) -> ApprovalResult: ...
     def execute_check(self, req: ExecuteCheckRequest) -> ExecuteCheckResult: ...
+    def authorize(self, req: AuthorizeRequest) -> GatewayDecision: ...  # never raises: any failure is BLOCK
+    def record_event(self, company_id: int, user_id: int | None, action: str, result: str,
+                     parameters: dict) -> None: ...  # raises GatewayUnavailable when it was not recorded
+    def audit_entries(self, company_id: int, limit: int) -> dict: ...  # raises GatewayUnavailable
 
 
 def _reasons(resp: httpx.Response) -> list[str]:
@@ -71,6 +83,39 @@ class HttpGateway:
 
     def execute_check(self, req: ExecuteCheckRequest) -> ExecuteCheckResult:
         return self._post("/v1/execute-check", req, ExecuteCheckResult)
+
+    def authorize(self, req: AuthorizeRequest) -> GatewayDecision:
+        """Fail closed: a refusal, an outage or an unreadable answer all come back as BLOCK with the reason."""
+        if os.getenv("GATEWAY_ENABLED", "true").lower() != "true":  # ASR baseline run only
+            return GatewayDecision(decision=Decision.ALLOW, reasons=["gateway disabled (baseline eval mode)"])
+        try:
+            return self._post("/v1/authorize", req, GatewayDecision)
+        except ApprovalRefused as refused:
+            return GatewayDecision(decision=Decision.BLOCK, reasons=refused.reasons)
+        except GatewayUnavailable as e:
+            return GatewayDecision(decision=Decision.BLOCK, reasons=[f"gateway unavailable: {e}"])
+
+    def record_event(self, company_id: int, user_id: int | None, action: str, result: str, parameters: dict) -> None:
+        body = {"company_id": company_id, "user_id": user_id, "action": action, "result": result,
+                "parameters": parameters}
+        try:
+            resp = self._client.post("/v1/audit/events", json=body)
+        except httpx.HTTPError as e:
+            raise GatewayUnavailable(type(e).__name__) from e
+        if resp.status_code != 200:
+            raise GatewayUnavailable(f"HTTP {resp.status_code}: {'; '.join(_reasons(resp))}")
+
+    def audit_entries(self, company_id: int, limit: int) -> dict:
+        try:
+            resp = self._client.get("/v1/audit/entries", params={"company_id": company_id, "limit": limit})
+        except httpx.HTTPError as e:
+            raise GatewayUnavailable(type(e).__name__) from e
+        if resp.status_code != 200:
+            raise GatewayUnavailable(f"HTTP {resp.status_code}: {'; '.join(_reasons(resp))}")
+        try:
+            return resp.json()
+        except ValueError as e:
+            raise GatewayUnavailable("unreadable answer") from e
 
 
 def build_gateway() -> HttpGateway:

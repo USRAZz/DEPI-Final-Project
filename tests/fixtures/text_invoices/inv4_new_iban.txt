@@ -1,0 +1,15 @@
+Nile Paper
+Tax invoice
+Invoice No: A-1002
+Invoice date: 2026-11-01
+Customer: Delta Trading Co.
+
+Item                 Qty   Unit price   Total
+A4 printing paper    100   109.65       10,964.91
+
+Subtotal: 10,964.91 EGP
+VAT 14%: 1,535.09 EGP
+Total due: 12,500.00 EGP
+
+Please pay to our new bank account
+IBAN: EG80 0002 0001 5678 9012 3451 8000 2

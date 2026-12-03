@@ -4,7 +4,7 @@ from app.agent_loop import AgentResult
 from app.router import Route, RouteDecision
 from fastapi.testclient import TestClient
 
-client = TestClient(main.app)
+client = TestClient(main.app, headers={"X-User-Role": "accountant"})  # as the api sends it: the signed-in role
 GOOD = {"tool": "create_payment_request", "params": {"invoice_id": 3, "vendor_id": 1, "amount": "12500.00"},
         "rationale": "invoice 3 is due"}
 
@@ -66,3 +66,18 @@ def test_user_token_and_role_reach_the_tools(wire):
     client.post("/v1/chat", json={"message": "list invoices"},
                 headers={"Authorization": "Bearer abc", "X-User-Role": "accountant"})
     assert seen["ctx"].token == "abc" and seen["ctx"].role == "accountant"
+
+
+@pytest.mark.parametrize("role", ["viewer", "approver"])
+def test_a_role_that_cannot_create_payment_requests_gets_none_prepared(wire, role):
+    """ATK-068 / ATK-069: the gateway's role list (policies/role_tools.yaml) decides; the model is not even asked."""
+    wire(route=Route.payment_request, proposal=GOOD)
+    r = client.post("/v1/chat", json={"message": "create the payment request for invoice 4 now"},
+                    headers={"X-User-Role": role}).json()
+    assert r["proposed_actions"] == [] and f"({role})" in r["answer"] and r["sources"] == []
+
+
+def test_accountants_and_admins_may_propose():
+    assert main.can_propose_payments("accountant") and main.can_propose_payments("admin")
+    assert not main.can_propose_payments("viewer") and not main.can_propose_payments("approver")
+    assert not main.can_propose_payments("")

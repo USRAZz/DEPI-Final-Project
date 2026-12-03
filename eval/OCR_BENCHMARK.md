@@ -208,3 +208,71 @@ No non-description field changed. Off by default because it adds torch + transfo
 | All | 390/458 | **400/458** |
 
 Descriptions gain clearly. The vendor changes go both ways (4 won, 7 lost) although the QARI block covers only the table and holds no vendor text, and the same invoice gave different losses on two runs (STRESS-004: tax in one, vendor and subtotal in the other), so these look like run-to-run variation of the local model, not QARI misleading it. Before turning `OCR_ARABIC_REREAD=qari` on, repeat this with the production extractor model and run each variant at least twice to measure that variation. Scripts: `extract_eval.py`, `cache_qari.py`, `full_check.py` (kept outside the repo).
+
+**Vendor name: extractor prompt v2 (2026-11-13).** The vendor errors on those 41 pages were checked by running each page twice with the PaddleOCR text only (`vendor_dump.py`). With prompt v1, 29 pages were right both times and 8 were wrong both times. Most of the repeat errors are the page banner `SECUREFIN | TEST INVOICE` taken as the seller (8 pages). The others are an OCR-typo'd English name chosen over the correct Arabic one (`Oasi Transpr`), and two names joined into one. `prompts/extractor_v2.md` differs from v1 only in the `vendor_name` rule: ignore banners, watermarks and platform names, return one name, and return the Arabic name as written when both are printed. The rule does not name `SECUREFIN`, so that it is not fitted to this test set. It is selected with `PROMPT_VERSION_EXTRACTOR=v2`; the default is still v1.
+
+| 41 pages, `qwen3:8b` | v1 | v2 |
+|---|---:|---:|
+| Vendor right in both of 2 runs / wrong in both | 29 / 8 | **35 / 3** |
+| All extracted fields, PaddleOCR text | 390/458 | **400/458** |
+| All extracted fields, + QARI block | 400/458 | **409/458** |
+| Vendor (PaddleOCR / + QARI) | 28 / 25 | **37 / 35** |
+| Line descriptions (PaddleOCR / + QARI) | 59 / 71 | 60 / 72 |
+| Subtotal (PaddleOCR / + QARI) | 41 / 40 | 39 / 39 |
+
+The other fields move by one or two hits, which is the same size as the run-to-run variation seen above. Two pages still take the banner in both runs (STRESS2-003, -012). On STRESS2-027 v2 now copies an OCR typo exactly (`بدابة`), the cost of "as written". The same eval found that `pipeline.process_invoice` does not catch `RuntimeError("empty reply ...")` from `ai_core/llm.py` (the model ran out of tokens), so that error escapes the pipeline instead of returning `FAILED`. The eval scripts now score such a run as all fields wrong.
+
+**Qari-OCR 0.4.0 and its base model (2026-11-14).** `NAMAA-Space/Qari-OCR-0.4.0-VL-4B-Instruct` is a LoRA adapter on `unsloth/Qwen3-VL-4B-Instruct`. It was tested the same way as v0.3: body region of the embedded scan, amount tokens dropped, on the 26 pages where PaddleOCR missed descriptions.
+
+| 26 pages | All fields | Descriptions | Time per page |
+|---|---:|---:|---:|
+| PaddleOCR only | 455/518 | 11/71 | |
+| + QARI v0.3 (2B, current opt-in) | 474/518 | 30/71 | 10.9 s |
+| + Qari 0.4.0 (adapter), fp16 | 455/518 | 11/71 | 85 s, output is `QUESTION` repeated |
+| + Qari 0.4.0 (adapter), bf16, prompt "Free OCR." or the v0.3 prompt | no gain | 0 | 88 s, reads the header row, then repeats `175.00` until the token limit |
+| + **Qwen3-VL-4B base, no adapter**, bf16 | **481/518** | **37/71** | 10.4 s |
+
+The 0.4.0 adapter was trained on book pages and loops on item tables, so it is not usable here. Its base model reads the whole table, with small letter errors (`نصوير` for `تصوير`), and finds 7 more descriptions than v0.3 at the same speed. No non-description field changed. Qwen3 models need bf16; fp16 overflows. Not adopted yet. Before switching, the LLM extraction step must be measured on its text (precision and invented words, as for v0.3), and it needs about 9 GB of GPU memory against 4.5 GB, plus a different model class (`Qwen3VLForConditionalGeneration`).
+
+**Qwen3-VL-4B base at the LLM step (2026-11-14).** The base model's reading of the 41 gated pages was cached and run through `extract_eval.py` with prompt v2, the same as the QARI v0.3 run above.
+
+| 41 pages, `qwen3:8b`, prompt v2 | PaddleOCR text (same run) | + second reading |
+|---|---:|---:|
+| QARI v0.3: all fields | 400/458 | 409/458 |
+| QARI v0.3: line descriptions | 60/106 | 72/106 |
+| Qwen3-VL-4B base: all fields | 397/458 | 410/458 |
+| Qwen3-VL-4B base: line descriptions | 60/106 | 68/106 |
+| OCR text only (description found in the text) | 53/106 | v0.3 69, Qwen3-VL 76 |
+
+Qwen3-VL puts more correct descriptions into the text (76 vs 69), but the extracted fields end up level with v0.3 (410 vs 409, within run-to-run variation of 3 to 10 hits). It has fewer extracted descriptions (68 vs 72) and more tax/subtotal/total hits, and those totals come from PaddleOCR either way. **Decision: keep QARI v0.3.** Switching would double the GPU memory (about 9 GB against 4.5 GB) and need a new model class, for no measured gain at the step that matters.
+
+Why Qwen3-VL gives fewer extracted descriptions: it is not the line order. Qwen3-VL returns neat, well-ordered table lines, but it rewrites words into plausible synonyms: `خدمة تسليم` for `خدمة توصيل`, `تدريب تقني` for `تدريب فني`, `اشتراك برامج` for `اشتراك برمجي`, `مواد تغليف` for `مستلزمات تغليف`. It also adds chat text ("Here is the OCR text...", "Note: the OCR has been cleaned up..."). The LLM then picks the fluent synonym over PaddleOCR's correct word. On STRESS2-030 it lost 4 descriptions that it had extracted correctly from the PaddleOCR text alone. QARI v0.3's mistakes are obvious garbage (Chinese characters, `لوصول`), and the LLM ignores them. A second reading that is wrong but plausible does more harm than one that is wrong and obviously broken.
+
+**v1 against v2, field by field (2026-11-14).** `field_dump.py` ran both prompts on the same PaddleOCR text of the 41 pages and kept every extracted field. All fields: v1 396/458, v2 404/458. **Subtotal: v1 40/41, v2 41/41.** The subtotal drop seen in the two earlier v2 runs does not repeat, so it was run-to-run variation (here v1 read 69365 for 9365 on STRESS-004). v2 won vendor on 13 pages and lost it on 3 (STRESS2-012 and STRESS2-015 took the banner; STRESS2-027 copied the OCR typo). One side effect of v2: on STRESS-030 it copied the OCR typos in the English item names (`Prnter toner`, `Maintenance senvice`), where v1 had corrected them, and lost 4 descriptions. The vendor rule's "exactly as written" seems to spread to other fields. The net result is still positive (descriptions: v2 lost 7 and won 2).
+
+**Prompt v3 (2026-11-14).** v3 keeps v2's vendor rule but drops "exactly as written" and adds "This rule is only about vendor_name: for every other field keep reading OCR mistakes from context". The four pages where v2 lost descriptions were each run 3 times with v1, v2 and v3 (`field_dump.py`, 12 runs per version):
+
+| Description hits per run | v1 | v2 | v3 |
+|---|---|---|---|
+| STRESS-030 (5 lines) | 5 5 5 | 4 0 3 | 5 5 5 |
+| STRESS-009 (1 line) | 1 1 1 | 1 0 0 | 1 1 1 |
+| STRESS-012 (3 lines) | 3 3 3 | 3 3 3 | 3 3 3 |
+| STRESS2-003 (4 lines) | 0 0 0 | 2 0 0 | 0 4 3 |
+| Vendor right (of 12) | 6 | 9 | 9 |
+| All fields | 132 | 127 | **142** |
+
+v2's description loss is real: it copies OCR typos into item names. v3 removes it and keeps v2's vendor gain (the banner remains on STRESS2-003 in every version). One full v2-vs-v3 run on the 41 pages gave 386 vs 391, with one FAILED page each. **v3 is the default**; `PROMPT_VERSION_EXTRACTOR=v1` or `v2` pins an older one.
+
+**All 130 invoices and prompt v4 (2026-11-15).** The three prompts ran on the PaddleOCR text of all 130 invoices with a second local model, `gemma4:12b` (thinking turned off, see below). A first run of v1 against v3 showed a new loss: on pages whose item lines are printed in two languages, v3 returned both joined (`Network equipment / اامحدات شكات`) and the description no longer matched. v4 is v3 plus one sentence on `line_items`: "If a line's description is printed in two languages, return it in ONE language only, never both joined with "/"."
+
+| 130 invoices, `gemma4:12b` | v1 | v3 | v4 |
+|---|---|---|---|
+| Vendor (of 130) | 106 | 121 | 122 |
+| Line descriptions (of 228) | 165 | 139 | **177** |
+| Tax amount (of 130) | 128 | 128 | 129 |
+| All fields (of 1236) | 1146 | 1135 | **1175** |
+| FAILED pages | 0 | 0 | 0 |
+
+Invoice number, date, subtotal and total are 130/130 in every version; line totals are 227/228. v4 loses no field against v3 (it wins 38 descriptions, 1 vendor, 1 tax amount). Against v1 it wins 19 vendors and 13 descriptions and loses 3 vendors (INV-048, STRESS2-027, STRESS3-012: the Arabic name has an OCR typo and v1 took the clean English one) and 1 description. STRESS2-003 now returns the seller, not the "SECUREFIN" banner. **v4 is the default**; `PROMPT_VERSION_EXTRACTOR=v1`, `v2` or `v3` pins an older one. A clause "return the English name when the Arabic one is damaged" was tried and changed nothing, so it is not in v4.
+
+Two things found on the way. (1) `gemma4:12b` thinks by default; on some pages the thinking filled Ollama's context window, the reply came back empty (`finish_reason: length` after about 2,500 tokens, far below `max_tokens`) and the invoice was FAILED. Raising `LLM_MAX_TOKENS` does not help. With `reasoning_effort: none` the same pages pass 6 of 6 and a call takes about 7 s, down from 22 s. The eval harness sets this for gemma; a deployment on a local thinking model must turn thinking off too. (2) `LLM.structured()` now asks once more when the reply is empty, because local JSON mode also returns an empty reply at random. These numbers are from local models; the production model has not been measured yet.

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import csv
 import json
-from pathlib import Path
 
 from review_ocr_failures import ROOT, best_candidate, candidates
 

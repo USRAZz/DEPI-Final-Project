@@ -67,9 +67,9 @@ AUDIT = ("INSERT INTO audit_log (timestamp, company_id, action, parameters, sour
          "VALUES (now(), :c, 'authorize', '{}', 'gateway', :p, :e)")
 
 
-def test_single_head_is_0001():
+def test_single_head_is_the_latest():
     from alembic.script import ScriptDirectory
-    assert ScriptDirectory.from_config(_cfg()).get_heads() == ["0001"]
+    assert ScriptDirectory.from_config(_cfg()).get_heads() == ["0005"]
 
 
 def test_database_matches_the_orm(engine):

@@ -12,6 +12,13 @@ def test_health():
 # ---- caller token: only the api may ask the gateway for decisions -----------------------------------------
 
 anonymous = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def real_token_check(monkeypatch):
+    """These tests exercise the real check (conftest turns it off for the other test files)."""
+    monkeypatch.setenv("GATEWAY_SERVICE_TOKEN", "x" * 40)
+    app.dependency_overrides.clear()
 PAY = {"user_id": 1, "role": "accountant", "company_id": 1, "request_id": "t",
        "action": {"tool": "create_payment_request", "params": {"invoice_id": 1, "vendor_id": 1, "amount": "10",
                                                                "currency": "EGP"}}}

@@ -1,4 +1,24 @@
 {
   "title": "Sign in",
-  "empty": "Nothing to show yet."
+  "subtitle": "Use your company account.",
+  "email": "E-mail",
+  "password": "Password",
+  "submit": "Sign in",
+  "signingIn": "Signing in…",
+  "noAccount": "Company not registered?",
+  "createCompany": "Create your company account",
+  "demo.title": "Demo accounts",
+  "demo.password": "password for all:",
+  "pitch.title": "Supplier payments, secured",
+  "pitch.one": "Arabic and English invoices read, duplicates and tampering caught",
+  "pitch.two": "An AI assistant that only proposes; the security gateway decides",
+  "pitch.three": "Two-person approval and a signature on every payment",
+  "pitch.four": "A hash-chained audit log nobody can edit",
+  "signup.title": "A new account for your company",
+  "signup.subtitle": "You become its admin, then invite your team.",
+  "signup.company": "Company name",
+  "signup.name": "Your name",
+  "signup.passwordHint": "At least 8 characters, letters and numbers.",
+  "signup.submit": "Create account",
+  "signup.haveAccount": "Already have an account?"
 }
