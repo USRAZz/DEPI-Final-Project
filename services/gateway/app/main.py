@@ -10,6 +10,9 @@ from securefin_contracts import (
     ApprovalResult,
     AuditEvent,
     AuthorizeRequest,
+    BankChangeProposal,
+    BankChangeResult,
+    BankChangeReview,
     Decision,
     ExecuteCheckRequest,
     ExecuteCheckResult,
@@ -20,6 +23,7 @@ from securefin_contracts.actions import CreatePaymentParams
 
 from .approvals import ApprovalDenied, ApprovalKeyError, execute_check, load_hmac_key, submit_approval
 from .audit_log import InMemoryAuditLog, PostgresAuditLog, first_broken
+from .bank_control import propose_change, review_change
 from .db import build_engine
 from .idempotency import IdempotencyCache, RequestIdConflictError
 from .payments_client import PaymentNotFoundError, PaymentsUnavailableError, build_payments_client
@@ -223,6 +227,32 @@ def execute_check_endpoint(req: ExecuteCheckRequest) -> ExecuteCheckResult:
     except Exception:  # fail closed: a crash (database down, audit not writable) must never read as "allowed"
         log.exception("execute-check failed")
         return ExecuteCheckResult(allowed=False, reasons=["gateway error: do not execute"])
+    return result
+
+
+@app.post("/v1/bank-changes/propose", response_model=BankChangeResult)
+def bank_change_propose(req: BankChangeProposal) -> BankChangeResult:
+    """A vendor bank account was added or replaced. The answer is BLOCK or a 48 hour hold, never ALLOW.
+
+    The api applies new_status/hold_until to bank_accounts. The audit entry is written before the answer is
+    returned, so an audit failure (500) means the api changes nothing.
+    """
+    result = propose_change(req, POLICY, datetime.now(UTC))
+    _audit("bank_change_propose", req.company_id, req.user_id, result.decision.value, "; ".join(result.reasons),
+           {"vendor_id": req.vendor_id, "bank_account_id": req.bank_account_id,
+            "hold_until": result.hold_until.isoformat() if result.hold_until else None})  # never the IBAN
+    return result
+
+
+@app.post("/v1/bank-changes/{bank_account_id}/review", response_model=BankChangeResult)
+def bank_change_review(bank_account_id: int, req: BankChangeReview) -> BankChangeResult:
+    """A second person confirms (approve=true) or rejects a held account. ALLOW means the api may set new_status."""
+    if req.bank_account_id != bank_account_id:
+        raise HTTPException(status_code=422, detail=["bank account id in path and body differ"])
+    result = review_change(req, POLICY, datetime.now(UTC))
+    _audit("bank_change_review", req.company_id, req.reviewer_id, result.decision.value, "; ".join(result.reasons),
+           {"vendor_id": req.vendor_id, "bank_account_id": bank_account_id, "approve": req.approve,
+            "requested_by": req.requested_by})
     return result
 
 

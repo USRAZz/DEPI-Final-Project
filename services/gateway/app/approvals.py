@@ -22,6 +22,7 @@ from securefin_contracts import (
     PaymentRequestInfo,
 )
 
+from .bank_control import payment_bank_problems
 from .policy import GatewayPolicy
 
 KEY_ENV = "APPROVAL_HMAC_KEY"
@@ -61,6 +62,7 @@ def sign_approval(key: bytes, payment: PaymentRequestInfo, approver_id: int, app
         "company_id": payment.company_id,
         "invoice_id": payment.invoice_id,
         "vendor_id": payment.vendor_id,
+        "bank_account_id": payment.bank_account_id,  # swapping the account after approval breaks the signature
         "amount": _amount_text(payment.amount),
         "currency": payment.currency,
         "approver_id": approver_id,
@@ -106,6 +108,8 @@ def submit_approval(req: ApprovalRequest, payment: PaymentRequestInfo, existing:
         raise ApprovalDenied(["maker-checker: the creator cannot approve their own payment request"])
     if payment.status != InvoiceStatus.PENDING_APPROVAL:
         raise ApprovalDenied([f"payment request is {payment.status.value}, not awaiting approval"])
+    if req.approve and (problems := payment_bank_problems(payment, now)):
+        raise ApprovalDenied(problems)  # rejecting stays possible; approving needs a verified bank account
     if any(r.approver_id == req.approver_id for r in existing):
         raise ApprovalDenied(["this approver has already decided on this payment request"])
 
@@ -140,6 +144,7 @@ def execute_check(req: ExecuteCheckRequest, payment: PaymentRequestInfo, records
         return ExecuteCheckResult(allowed=False, reasons=["different company"])
     if payment.status != InvoiceStatus.PENDING_APPROVAL:
         reasons.append(f"payment request is {payment.status.value}, not awaiting execution")
+    reasons.extend(payment_bank_problems(payment, now))
     if any(not r.approve for r in records):
         reasons.append("payment request was rejected")
     if any(not signature_valid(key, payment, r) for r in records):

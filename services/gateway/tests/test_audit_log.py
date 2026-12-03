@@ -7,7 +7,7 @@ import pytest
 from app.audit_log import InMemoryAuditLog
 from app.stores import InMemoryApprovalStore
 from fastapi.testclient import TestClient
-from securefin_contracts import AuditEvent, InvoiceStatus, PaymentRequestInfo
+from securefin_contracts import AuditEvent, BankAccountStatus, InvoiceStatus, PaymentRequestInfo
 
 client = TestClient(main.app, headers={"X-Service-Token": "test-gateway-token"})  # see conftest.caller_token
 
@@ -16,7 +16,8 @@ class FakePayments:
     def get(self, payment_request_id):
         return PaymentRequestInfo(id=1, company_id=1, creator_id=7, invoice_id=2, vendor_id=3, amount=Decimal("500"),
                                   currency="EGP", status=InvoiceStatus.PENDING_APPROVAL,
-                                  created_at=datetime.now(UTC) - timedelta(hours=1))
+                                  created_at=datetime.now(UTC) - timedelta(hours=1), bank_account_id=5,
+                                  bank_account_status=BankAccountStatus.VERIFIED)
 
 
 @pytest.fixture(autouse=True)

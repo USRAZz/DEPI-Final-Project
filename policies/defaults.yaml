@@ -18,6 +18,8 @@ approvals:
 bank_details:
   change_hold_hours: 48               # vendor payments held after a bank-detail change
   confirmation_required: true         # a second person must confirm the change
+  proposer_roles: [accountant, admin] # may add or replace a vendor bank account (it starts on hold)
+  confirmer_roles: [approver, admin]  # may confirm or reject a held account, never the person who proposed it
 
 risk:
   hold_score: 70                      # risk score is 0-100 (RiskScore); at or above -> PENDING_APPROVAL

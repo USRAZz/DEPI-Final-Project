@@ -90,3 +90,7 @@ The HTTP endpoints and the `approvals` table are added in the next PR.
 - **Fail closed:** an unexpected error in `/v1/authorize` returns `BLOCK`; in `/v1/execute-check` it returns `allowed: false`; in `/v1/approvals` it returns 503 (nothing approved). An audit entry that cannot be written also blocks authorize and execute-check: a decision nobody can see is not allowed.
 - **Replay protection:** `request_id` must be unique per request (use a UUID). Same `request_id` and payload returns the first decision again (safe retry); same `request_id` with a different payload returns **409**. Scope: company + user + `request_id`, kept 24 h, in memory (per gateway instance).
 - **Audit:** every `/v1/authorize` decision is written to the audit log (`action: authorize`); the response carries `audit_entry_id`. Free-text tool parameters are never copied into the log. Approval and execute-check entries go into the **payment's real company chain**, not the company the caller claims (the claim is kept in `parameters.claimed_company_id`).
+
+## Bank-detail control
+
+Endpoints `POST /v1/bank-changes/propose` and `POST /v1/bank-changes/{id}/review`. A new or changed vendor account is held 48 hours, confirmed by a second person, and a payment to an unverified account is refused at approval and at execute-check. Details: `docs/bank-detail-control.md`.

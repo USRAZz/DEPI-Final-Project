@@ -6,7 +6,7 @@ import app.main as main
 import pytest
 from app.stores import InMemoryApprovalStore
 from fastapi.testclient import TestClient
-from securefin_contracts import InvoiceStatus, PaymentRequestInfo
+from securefin_contracts import BankAccountStatus, InvoiceStatus, PaymentRequestInfo
 
 client = TestClient(main.app)
 
@@ -87,7 +87,8 @@ def test_failed_audit_is_not_cached_so_a_retry_can_succeed(monkeypatch):
 def payment(**kw):
     base = {"id": 1, "company_id": 1, "creator_id": 7, "invoice_id": 2, "vendor_id": 3, "amount": Decimal("500"),
             "currency": "EGP", "status": InvoiceStatus.PENDING_APPROVAL,
-            "created_at": datetime.now(UTC) - timedelta(hours=1)}
+            "created_at": datetime.now(UTC) - timedelta(hours=1),
+            "bank_account_id": 5, "bank_account_status": BankAccountStatus.VERIFIED}
     return PaymentRequestInfo(**{**base, **kw})
 
 
