@@ -83,3 +83,8 @@ The HTTP endpoints and the `approvals` table are added in the next PR.
   n8n integrity run calls it (`n8n/README.md`).
 - Known shortcut: an approval row and its audit entry are written in two transactions.
 - Tests: `tests/test_audit_log.py`; `tests/test_db_store_audit.py` needs `TEST_DATABASE_URL` (CI job `migrations-postgres`).
+
+## Bank-detail control
+
+Endpoints `POST /v1/bank-changes/propose` and `POST /v1/bank-changes/{id}/review`. A new or changed vendor account is held 48 hours, confirmed by a second person, and a payment to an unverified account is refused at approval and at execute-check. Details: `docs/bank-detail-control.md`.
+

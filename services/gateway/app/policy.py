@@ -34,6 +34,8 @@ class Approvals(_Strict):
 class BankDetails(_Strict):
     change_hold_hours: int = Field(gt=0)
     confirmation_required: Literal[True]
+    proposer_roles: frozenset[Role] = Field(min_length=1)
+    confirmer_roles: frozenset[Role] = Field(min_length=1)
 
 
 class Risk(_Strict):

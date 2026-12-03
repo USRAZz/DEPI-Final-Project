@@ -123,3 +123,22 @@ def test_empty_approver_roles_refused(pdir):
 
 def test_approver_roles_from_file():
     assert load_gateway_policy(REAL).defaults.approvals.approver_roles == {Role.APPROVER, Role.ADMIN}
+
+
+def test_bank_detail_roles_from_policy():
+    rules = load_gateway_policy(REAL).defaults.bank_details
+    assert rules.proposer_roles == {Role.ACCOUNTANT, Role.ADMIN}
+    assert rules.confirmer_roles == {Role.APPROVER, Role.ADMIN}
+
+
+@pytest.mark.parametrize("key", ["proposer_roles", "confirmer_roles"])
+def test_policy_without_bank_roles_is_refused(pdir, key):
+    _edit(pdir, "defaults.yaml", lambda d: d["bank_details"].pop(key))
+    with pytest.raises(PolicyError):
+        load_gateway_policy(pdir)
+
+
+def test_empty_bank_roles_are_refused(pdir):
+    _edit(pdir, "defaults.yaml", lambda d: d["bank_details"].update(confirmer_roles=[]))
+    with pytest.raises(PolicyError):
+        load_gateway_policy(pdir)
