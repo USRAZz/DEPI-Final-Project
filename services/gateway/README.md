@@ -100,5 +100,5 @@ the api sends with `PaymentRequestInfo`).
 
 The hold and the second-person check are enforced today by the api (`services/api/app/vendors.py`), which records
 each step here through `/v1/audit/events`. The gateway's own decision endpoints `POST /v1/bank-changes/propose` and
-`POST /v1/bank-changes/{id}/review` exist and are tested, but the api does not call them yet, and they do not ask for
-`X-Service-Token` like the other decision endpoints. Details: `docs/bank-detail-control.md`.
+`POST /v1/bank-changes/{id}/review` exist, are tested and need `X-Service-Token` like the other decision endpoints, but the api
+does not call them yet. Details: `docs/bank-detail-control.md`.
