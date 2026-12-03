@@ -4,7 +4,8 @@
 
 **Owns (only this service writes):** repo-root `policies/*.yaml`, approvals, vendor_change_requests, audit_log (the ONLY writer) + chain verifier
 
-**Endpoints:** `/v1/authorize`, `/v1/approvals/{id}`, `/v1/vendor-changes/*`, `/v1/audit/events`, `/v1/audit/verify`
+**Endpoints:** `/v1/authorize`, `/v1/approvals/{id}`, `/v1/execute-check`, `/v1/bank-changes/*`, `/v1/audit/events`,
+`/v1/audit/entries`, `/v1/audit/verify`, `/health`
 
 ## Run alone
 ```bash
@@ -55,7 +56,6 @@ Set `POLICY_DIR` to point at a different folder.
 
 Signing key: env `APPROVAL_HMAC_KEY`, at least 32 bytes, never in Git. Generate one with
 `python -c "import secrets; print(secrets.token_hex(32))"`.
-The HTTP endpoints and the `approvals` table are added in the next PR.
 
 ## Approval endpoints
 
@@ -69,7 +69,8 @@ The HTTP endpoints and the `approvals` table are added in the next PR.
 - **404** unknown payment request; **503** if the api is unreachable or `APPROVAL_HMAC_KEY` is missing or short (nothing is approved).
 - The gateway reads the payment request from the api: `GET {API_URL}/payments/{id}` returning `PaymentRequestInfo`.
   `API_URL` defaults to `http://api:8000` (Docker); outside Docker use `http://localhost:8000`.
-- Approvals are kept in memory for now (lost on restart). The database-backed store follows once the `approvals` table migration exists.
+- With `DATABASE_URL` set, approvals are stored in the `approvals` table (next section); without it they live in
+  memory and are lost on restart.
 
 ## Storage and audit (issues #15, #16)
 
@@ -93,4 +94,11 @@ The HTTP endpoints and the `approvals` table are added in the next PR.
 
 ## Bank-detail control
 
-Endpoints `POST /v1/bank-changes/propose` and `POST /v1/bank-changes/{id}/review`. A new or changed vendor account is held 48 hours, confirmed by a second person, and a payment to an unverified account is refused at approval and at execute-check. Details: `docs/bank-detail-control.md`.
+A new or changed vendor account is held 48 hours, confirmed by a second person, and a payment to an unverified account
+is refused at approval and at execute-check (`payment_bank_problems` in `app/bank_control.py`, from the account facts
+the api sends with `PaymentRequestInfo`).
+
+The hold and the second-person check are enforced today by the api (`services/api/app/vendors.py`), which records
+each step here through `/v1/audit/events`. The gateway's own decision endpoints `POST /v1/bank-changes/propose` and
+`POST /v1/bank-changes/{id}/review` exist and are tested, but the api does not call them yet, and they do not ask for
+`X-Service-Token` like the other decision endpoints. Details: `docs/bank-detail-control.md`.

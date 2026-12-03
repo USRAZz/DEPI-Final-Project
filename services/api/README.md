@@ -2,9 +2,9 @@
 
 **Owner:** M1 (Karim) · **Local port:** 8000
 
-**Owns (only this service writes):** users, roles, role_tools, vendors, invoices, transactions, payment_requests, Alembic migrations, JWT auth, rate limiting, simulated payment executor
-
-**Planned endpoints:** `/auth/login`, `/invoices/upload`, `/invoices`, `/chat` (proxy to agent), `/payments`, `/reports`
+**Owns (only this service writes):** companies, users, vendors, bank_accounts, invoices (and their files),
+payment_requests, approval_responses, reimbursement claims, subscriptions, JWT sign-in, the simulated payment executor.
+The Alembic migrations live here too (`migrations/`, owner: Ziad).
 
 ## Run alone
 ```bash
@@ -17,27 +17,28 @@ pytest
 
 API docs: http://localhost:8000/docs
 
-## Endpoints available now
+## Endpoints
 
-The frontend reaches these under `/api`; the dev proxy removes that prefix.
+The frontend reaches these under `/api`; the dev proxy removes that prefix. Full list with bodies: http://localhost:8000/docs.
 
-| Method | Path | |
+| Area | Method and path | Who |
 |---|---|---|
-| GET | `/health` | |
-| POST | `/payments/propose` | Agent proposal → gateway decision (auth stubbed) |
-| GET | `/me` | Signed-in user |
-| GET | `/dashboard` | Totals and payments awaiting approval |
-| GET | `/invoices/{id}` | |
-| GET | `/payment-requests/{id}` | Request, account, risk, the gateway's latest approval answer, approvals |
-| POST | `/payment-requests/{id}/approvals` | `{"approved": true, "comment": ""}` — sent to the gateway as `ApprovalRequest` |
-| POST | `/payment-requests/{id}/execute` | Simulated payment, only if the gateway's execute-check allows |
-| GET | `/vendors/{id}/bank-change` | Current and proposed bank account |
-| GET | `/payments/{id}` | Internal, for the gateway: `PaymentRequestInfo`. Needs `X-Service-Token` |
-| GET | `/invoices` | Company invoices, newest first; `status`, `vendor_name`, `date_from`, `date_to`, `limit` (≤200). The assistant's `get_invoices` tool (`app/assistant.py`) |
-| GET | `/transactions` | Paid (simulated) payment requests; `date_from`, `date_to`. Date = the request's date (no paid-at column yet) |
-| GET | `/invoices/{id}/risk` | Stored risk score of the invoice's payment request; `scored: false` when none |
-| POST | `/chat` | `ChatRequest` → `ChatResponse`, forwarded to the agent with the session's user id and role |
-| POST | `/reports` | `ReportRequest` → `Report`, forwarded to the agent the same way |
+| Sign-in (`app/auth.py`) | `POST /auth/login`, `POST /auth/signup` (new company + its Admin; `SIGNUP_ENABLED=0` closes it), `GET /auth/config`, `GET/PATCH /me`, `POST /me/password` | anyone / signed in |
+| Dashboard | `GET /dashboard` | signed in |
+| Invoices (`app/invoices.py`) | `POST /v1/invoices/upload` (multipart, 10 MB, PDF/images; also n8n with `N8N_INTAKE_TOKEN` + `X-Company-Id`), `GET /invoices/{id}`, `GET /invoices/{id}/view`, `GET /invoices/{id}/file`, `POST /invoices/{id}/review` (`validate`, `not_duplicate`, `reject`) | upload and review: Accountant / Admin |
+| ETA e-invoices (`app/eta.py`) | `POST /v1/invoices/import-eta` (Egyptian Tax Authority JSON) | Accountant / Admin |
+| Payments (`app/routes.py`) | `POST /payments/propose` (through the gateway's `/v1/authorize`), `GET /payment-requests`, `GET /payment-requests/{id}`, `POST /payment-requests/{id}/approvals`, `POST /payment-requests/{id}/execute`, `GET /payments/export.csv?status=paid\|approved` (bank file) | approve: Approver / Admin; execute and export: Accountant / Admin |
+| Vendors (`app/vendors.py`) | `GET /vendors`, `GET /vendors/{id}`, `POST /vendors`, `POST /vendors/{id}/bank-accounts` (new account, on hold), `GET /vendors/{id}/bank-change`, `POST /vendors/{id}/bank-change/confirm`, `POST /vendors/{id}/bank-change/reject` | change: Accountant / Admin; confirm: Approver / Admin, not the requester |
+| Expense claims (`app/reimbursements.py`) | `GET/POST /me/reimbursement-account`, `GET/POST /reimbursements` | signed in |
+| Billing (`app/billing.py`) | `GET /billing`, `POST /billing/plan` (no row = 30-day trial; uploads answer 402 when the plan's monthly invoices are used up) | change: Admin |
+| Admin (`app/admin.py`) | `GET /company`, `GET /users`, `POST /users/invite`, `PATCH /users/{id}`, `GET /audit`, `GET /security/summary` | users: Admin; company, audit and security summary: any signed-in user |
+| Assistant (`app/assistant.py`) | `POST /chat`, `POST /reports` (forwarded to the agent), `GET /invoices`, `GET /transactions`, `GET /invoices/{id}/risk` (the agent's read-only tools) | signed in |
+| Internal | `GET /payments/{id}` (gateway), `GET /v1/invoices/{id}/risk-features` (risk): both need `X-Service-Token: $INTERNAL_SERVICE_TOKEN` | services |
+| Health | `GET /health` | anyone |
+
+Sign-in: `Authorization: Bearer <JWT>` from `/auth/login`. The `X-User-Id: <id>` development login is on whenever
+`VERCEL` is not set (local runs and plain `docker compose up`) unless `DEV_LOGIN=0`; anyone who can reach port 8000
+can then act as any user, so keep it on this machine only. There is no rate limiting on `/auth/login` yet.
 
 Execution re-checks the request's status under a lock (`mark_paid`), so two concurrent executes never both pay (the
 second gets 409), and a payment request's bank account must be verified **and** belong to the request's vendor.
@@ -87,6 +88,7 @@ dependencies, update both lists and run `uv lock` in this folder.
    |---|---|
    | `DATABASE_URL` | Neon's pooled URL (host with `-pooler`), set by step 2 |
    | `INTERNAL_SERVICE_TOKEN` | a long random string, the same one the gateway and risk service use |
+   | `JWT_SECRET` | 32+ random characters (without it sign-in answers 503 on Vercel) |
    | `GATEWAY_URL` | the gateway's deployment URL, once it is deployed |
    | `DEV_LOGIN` | `1` only while testing with the sample users; leave unset otherwise |
 
@@ -100,16 +102,7 @@ dependencies, update both lists and run `uv lock` in this folder.
 5. **Check:** `curl https://<project>.vercel.app/health` → `{"service":"api","status":"ok"}`.
 
 On Vercel each request may run on a fresh instance, so nothing is kept in memory between
-requests: all state is in Postgres. Approvals still need the gateway to store them in the
-`approvals` table (today it keeps them in memory).
-
-## What is temporary
-
-| Now | Later | Who |
-|---|---|---|
-| Sign-in by `X-User-Id` header (sample ids in `app/store.py`) | JWT | Karim |
-| Risk scores in the sample data | `services/risk` | Ziad |
-| Gateway keeps approvals in memory (`InMemoryApprovalStore`) | Gateway writes the `approvals` table | Anan |
+requests: all state is in Postgres (the gateway stores approvals and the audit log there too).
 
 ## Rules the tests hold
 

@@ -17,17 +17,27 @@ English, an assistant answers questions and prepares payments, and every payment
 | `services/extractor` | quarantined invoice reader: OCR → LLM fields → checks (incl. hidden-instruction guard) | Yousra | 8004 |
 | `frontend` | React app, Arabic (RTL) and English | Karim + page owners | 5173 |
 | `contracts` | the shared data shapes (Pydantic); every service imports them | all four | – |
-| `n8n` | e-mail intake, notifications, nightly audit check | Ziad | 5678 |
+| `n8n` | e-mail intake, notifications, nightly audit check, health watch (profile `n8n`) | Ziad | 5678 |
+| `ops` | backups with a restore check, health monitoring, production deploy (`ops/README.md`) | Ziad | – |
+| `eval` | attack suite (100 cases) and ASR report, OCR benchmark, AI evaluation (`eval/README.md`) | Ziad, Yousra | – |
 
-Flow of one invoice: upload → extractor → api stores it → risk scores it → assistant proposes a payment → gateway
-decides → approvers sign → api executes after the gateway's execute-check → audit log.
+Flow of one invoice: upload → extractor → api stores it (duplicate and bank-account checks) → a person or the
+assistant proposes a payment → gateway decides (role, parameters, risk score from `services/risk`) → approvers sign →
+api executes after the gateway's execute-check → audit log.
 
 ## Run
 
 ```powershell
 Copy-Item .env.example .env      # then fill in the keys and change every change-me value
-docker compose up --build
+docker compose up -d --build
+docker compose exec api alembic upgrade head     # once per new database: the api does not migrate on start
+docker compose exec api python -m app.seed       # optional: sample company, users and invoices (empty database only)
+python scripts/e2e_smoke.py                      # the whole flow against http://127.0.0.1:8000
 ```
+
+Screens: http://localhost:5173 · api docs: http://localhost:8000/docs. The `X-User-Id` development login is on in this
+setup (`VERCEL` is not set), and the api, risk and extractor ports listen on every network interface: run it on a
+trusted machine only. Production uses `ops/deploy/` (dev login off, only the api published on 127.0.0.1).
 
 Secrets each service needs: `INTERNAL_SERVICE_TOKEN` (risk and gateway → api), `GATEWAY_SERVICE_TOKEN`
 (api → gateway), `AGENT_SERVICE_TOKEN` (api → agent), `APPROVAL_HMAC_KEY` (32+ characters, gateway),
@@ -87,7 +97,9 @@ not on Vercel; text-layer PDFs and images with a vision model work there.
 
 ## AI part (Yousra)
 
-- Prompts: `prompts/*_v1.md`, loaded by `ai_core/prompts.py`. Every outside text is wrapped as untrusted data.
+- Prompts: `prompts/<name>_v<N>.md`, loaded by `ai_core/prompts.py` (defaults in `DEFAULT_VERSIONS`: extractor v4,
+  finance agent v2, report worker and writer v2, the rest v1; `PROMPT_VERSION_<NAME>` pins another). Every outside
+  text is wrapped as untrusted data.
 - Privacy: IBANs, tax ids, phones and e-mails are masked before any LLM call (`ai_core/privacy.py`).
 - Free tiers only: `LLM_FALLBACK_PROVIDERS=openrouter,groq,groq:openai/gpt-oss-120b,groq:qwen/qwen3.8-27b,openai`. When one answers 429
   (free quota used up) the next one answers; it is used again by itself when its quota renews (the reset time the
@@ -102,4 +114,5 @@ not on Vercel; text-layer PDFs and images with a vision model work there.
 ## Work rules
 
 Branch from `dev` (`feat/<area>/<task>`), small pull requests, the owner of each folder reviews; `contracts/`
-changes need all four. No secrets or real data in Git. Plan: `team_work.txt`, history: `team_log.txt`.
+changes need all four. No secrets or real data in Git. Pull requests go to `dev`; `dev` is merged into `main` for a
+release.

@@ -18,8 +18,9 @@ agent loop (plan → one read-only tool → observe, at most `LLM_MAX_STEPS`, wi
 - **Chat memory.** `history` (≤ 20 turns, the last 10 are used, 1,000 characters each) is passed to the agent as ONE
   tagged data message — a client could forge an "assistant" turn, so it is never treated as a real one. The router
   sees the last exchange, so "yes, pay it" works; the language is still detected from the new message.
-- Headers: `Authorization: Bearer <user JWT>` (when the api has JWT), `X-User-Id` (the api's current dev login),
-  `X-User-Role`. The tools forward the user's identity, never a service account.
+- Headers (set by the api, `app/assistant.py`): `X-Service-Token` (`AGENT_SERVICE_TOKEN`), the user's
+  `Authorization: Bearer <JWT>` when there is one, `X-User-Id` and `X-User-Role`. The tools forward the user's identity,
+  never a service account. Without `AGENT_SERVICE_TOKEN` set the agent accepts any caller, so set it everywhere.
 - `mode: "dry_run"` returns the answer without proposals.
 - **Alerts always come with their reason** (`app/alerts.py`). Every flagged or risky invoice the tools returned in
   this turn is in `alerts` with `reasons` (risk rules + invoice-reader issues, in plain words, in the user's
@@ -34,11 +35,11 @@ Orchestrator-workers + evaluator-optimizer, as in the flowchart:
    fixed catalogue: `spending_summary, top_vendors, categories, anomalies, unpaid_invoices, trend`. Unknown
    sections are dropped; an invalid or future period is corrected (and the `notes` say so).
 2. **Facts** (code): each section's numbers from the same read-only tools as the chat, with the user's identity.
-3. **Workers** (LLM, `report_worker_v1`, in parallel): one section each, from its own facts only.
-4. **Synthesizer** (LLM, `report_writer_v1`): title + summary → draft.
+3. **Workers** (LLM, `report_worker_v2`, in parallel): one section each, from its own facts only.
+4. **Synthesizer** (LLM, `report_writer_v2`): title + summary → draft.
 5. **Evaluator**: code first — every number in the draft must exist in the facts, every section in order, the
    user's script — then the LLM (`report_evaluator_v1`): clear, complete, consistent?
-6. **Optimizer** (`report_writer_v1` with the feedback), at most 3 evaluation rounds.
+6. **Optimizer** (`report_writer_v2` with the feedback), at most 3 evaluation rounds.
 
 `quality`: `passed` (numbers checked + evaluator OK) · `numbers_checked` (numbers OK, evaluator feedback in `notes`)
 · `fallback` (no draft matched the data, or a limit/provider failure: the sections are fixed wording built from the
@@ -86,7 +87,9 @@ pytest
 
 Prompts live in the repo-root `prompts/` folder (SDD §6).
 
-## Waiting on the api (Karim)
-`BACKEND=api` needs list endpoints the api does not have yet: `GET /invoices` (filters), `GET /transactions`
-(date range) and a per-invoice risk read. Until then the agent runs on `BACKEND=mock`. The paths are in
-`ApiBackend.PATHS` (`app/tools.py`).
+## Data source (`BACKEND`)
+`BACKEND=api` (the setting in `.env.example`) reads the api's `GET /invoices` (filters), `GET /transactions`
+(date range) and `GET /invoices/{id}/risk`, with the user's own identity, at `API_URL`. `BACKEND=mock` (the default
+when unset) uses the sample data in `app/tools.py`, for running the agent alone. The paths are in
+`ApiBackend.PATHS` (`app/tools.py`). Prompt versions: `ai_core/prompts.py` `DEFAULT_VERSIONS`
+(`finance_agent_v2`, `report_worker_v2`, `report_writer_v2`; `PROMPT_VERSION_<NAME>=v1` pins an older one).

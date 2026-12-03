@@ -1,10 +1,11 @@
-# services/risk — Risk Engine (rules now; ML/SHAP later)
+# services/risk — Risk Engine (explainable rules)
 
 **Owner:** M4 (Ziad) · **Local port:** 8003
 
-**Owns (only this service writes):** rules engine, models/ (artifacts via Git LFS or release assets), notebooks/, SHAP explanations
+**Owns (only this service writes):** the rules engine. `models/` and `notebooks/` are empty placeholders: there is no
+trained model yet, so `shap_reasons` is always empty and `model_version` is `rules-demo-v1`.
 
-**Endpoints:** `/v1/score` (rules-only MVP implementation)
+**Endpoints:** `POST /v1/score` (`RiskRequest` → `RiskScore`), `GET /health`
 
 ## Where the features come from
 The gateway sends only `invoice_id`. The risk service then calls the api:
@@ -14,10 +15,11 @@ The gateway sends only `invoice_id`. The risk service then calls the api:
 - The api computes the facts (booleans and numbers only); raw bank details never leave the api.
 - If the call fails (api down, slower than `RISK_FEATURES_TIMEOUT_MS`, 401/404, bad body, token not set), `/v1/score` returns **503**. The gateway treats that as "risk unavailable" and holds the payment. It never falls back to a low score.
 - Features sent in the request body (`"features": {...}`) are scored as given and the api is not called. Use this for tests and manual checks.
-- Until the api serves this endpoint, every scored payment is held with "risk service unavailable".
+- The gateway calls `/v1/score` from `/v1/authorize` for every `create_payment_request` (`RISK_URL`).
 
 ## Current scoring behavior
-The endpoint scores only explicitly supplied `features` and returns stable rule codes. Supported input keys:
+The features (fetched from the api, or sent in the request) give points by these rules, and the answer lists the
+rule codes that fired:
 
 | Feature | Trigger | Demo points |
 | --- | --- | ---: |
@@ -28,9 +30,16 @@ The endpoint scores only explicitly supplied `features` and returns stable rule 
 | `invoice_total_egp: number` | At or above `RISK_AMOUNT_REVIEW_EGP` (default 100,000) | 20 |
 | `ocr_confidence: number` | Below 0.65 | 15 |
 
-Points are capped at 100. `RISK_MEDIUM_THRESHOLD` (default 30) and `RISK_HIGH_THRESHOLD` (default 70) determine the returned level. Rule weights and thresholds are provisional demo settings, not approved financial policy. A risk score is advisory: the gateway owns allow/hold/block decisions. Do not send bank account values or other raw sensitive data as rule explanations. `shap_reasons` remains empty until a model and explainability workflow are implemented.
+Points are capped at 100. `RISK_MEDIUM_THRESHOLD` (default 30) and `RISK_HIGH_THRESHOLD` (default 70) determine the returned level. Rule weights and thresholds are provisional demo settings, not approved financial policy. A risk score is advisory: the gateway owns allow/hold/block decisions. Do not send bank account values or other raw sensitive data as rule explanations.
 
-The feature keys are currently an implementation convention, not yet part of the shared typed contract. Coordinate with the contract owners before other services depend on them.
+What the score does today: at or above `risk.hold_score` (70, `policies/defaults.yaml`) the gateway adds the reason
+"high risk score … held for review" and stores the score on the payment request. Every payment request waits for
+approval anyway, so a high score does not add an approver or block the payment; the approver sees the score and its
+rule codes. The score is about the invoice (`invoice_id`), not the payment's own amount or currency, and
+`HIGH_VALUE_REVIEW` only fires for EGP invoices.
+
+The feature keys are the shared `RiskFeatures` contract (`contracts/securefin_contracts/risk.py`); the api builds them
+in `services/api/app/risk_features.py`.
 
 ## Run alone
 ```bash
