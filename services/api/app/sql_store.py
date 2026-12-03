@@ -479,8 +479,25 @@ def _insert_all(s: Session, data: Store) -> None:
     s.flush()
     s.add_all(PaymentRiskRow(payment_request_id=rid, **r.model_dump(mode="json"))
               for rid, r in data.risks.items())
-    s.add_all(SubscriptionRow(**sub.model_dump()) for sub in data.subscriptions.values())
+    s.flush()
     created = datetime.now(UTC).replace(microsecond=0)
-    s.add_all(InvoiceFileRow(company_id=company_id, file_sha256=sha, content_type=content_type, content=content,
-                             created_at=created)
-              for (company_id, sha), (content_type, content) in data.files.items())
+    _insert_per_company(s, [SubscriptionRow(**sub.model_dump()) for sub in data.subscriptions.values()] + [
+        InvoiceFileRow(company_id=company_id, file_sha256=sha, content_type=content_type, content=content,
+                       created_at=created)
+        for (company_id, sha), (content_type, content) in data.files.items()])
+
+
+def _insert_per_company(s: Session, rows: list) -> None:
+    """Rows of tables with FORCE row-level security (migrations 0003-0005): even the table owner must name the
+    company, so on PostgreSQL each company's rows go in with app.company_id set to it."""
+    if s.get_bind().dialect.name != "postgresql":
+        s.add_all(rows)
+        return
+    by_company: dict[int, list] = {}
+    for row in rows:
+        by_company.setdefault(row.company_id, []).append(row)
+    for company_id, group in by_company.items():
+        s.execute(text("SELECT set_config('app.company_id', :c, true)"), {"c": str(company_id)})
+        s.add_all(group)
+        s.flush()
+    s.execute(text("SELECT set_config('app.company_id', '', true)"))
