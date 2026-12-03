@@ -242,6 +242,7 @@ class TestPaymentInfoForGateway:
         assert res.json() == {
             "id": PR_187, "company_id": 1, "creator_id": SARA, "invoice_id": INV_0412, "vendor_id": 1,
             "amount": "15400.00", "currency": "EGP", "status": "PENDING_APPROVAL", "created_at": created_at,
+            "bank_account_id": 1, "bank_account_status": "verified", "bank_account_hold_until": None,
         }
 
     def test_sample_requests_are_inside_the_gateways_72_hour_window(self):
