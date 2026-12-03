@@ -35,7 +35,10 @@ docker compose exec api python -m app.seed       # optional: sample company, use
 python scripts/e2e_smoke.py                      # the whole flow against http://127.0.0.1:8000
 ```
 
-Screens: http://localhost:5173 · api docs: http://localhost:8000/docs. The `X-User-Id` development login is on in this
+api docs: http://localhost:8000/docs. Known issue: the `frontend` container's dev proxy targets `localhost:8000`, which
+inside that container is not the api, so the screens on http://localhost:5173 get 500 under Docker; use
+`python scripts/dev_stack.py` for the screens until it is fixed. The container also runs `npm install` in your
+`frontend/` folder, replacing Windows binaries in `node_modules` (run `npm install` again on Windows afterwards). The `X-User-Id` development login is on in this
 setup (`VERCEL` is not set), and the api, risk and extractor ports listen on every network interface: run it on a
 trusted machine only. Production uses `ops/deploy/` (dev login off, only the api published on 127.0.0.1).
 
