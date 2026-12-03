@@ -69,7 +69,7 @@ AUDIT = ("INSERT INTO audit_log (timestamp, company_id, action, parameters, sour
 
 def test_single_head_is_the_latest():
     from alembic.script import ScriptDirectory
-    assert ScriptDirectory.from_config(_cfg()).get_heads() == ["0005"]
+    assert ScriptDirectory.from_config(_cfg()).get_heads() == ["0006"]
 
 
 def test_database_matches_the_orm(engine):
@@ -225,3 +225,85 @@ def test_money_columns_are_numeric(engine):
             "SELECT table_name || '.' || column_name, data_type FROM information_schema.columns "
             "WHERE table_schema = 'public' AND column_name IN ('amount', 'quantity', 'unit_price')")).all())
     assert types and set(types.values()) == {"numeric"}
+
+
+# ---- 0003-0006: the later api tables ------------------------------------------------------------------------------
+
+LATER = """
+INSERT INTO invoice_files (company_id, file_sha256, content_type, content, created_at)
+    VALUES (1, repeat('a', 64), 'application/pdf', '\x25504446', now());
+INSERT INTO employee_payees (company_id, user_id, vendor_id) VALUES (1, 1, 1);
+INSERT INTO reimbursement_claims (company_id, invoice_id, employee_id, note, created_at) VALUES (1, 1, 1, '', now());
+INSERT INTO subscriptions (company_id, plan, status, started_at, current_period_end, updated_by)
+    VALUES (1, 'starter', 'active', now(), now() + interval '30 days', 2);
+"""
+LATER_TABLES = ("invoice_files", "employee_payees", "reimbursement_claims", "subscriptions")
+
+
+@pytest.fixture(scope="module")
+def later(engine):
+    from sqlalchemy import text
+    with engine.begin() as c:
+        c.execute(text(LATER))
+    return engine
+
+
+@pytest.mark.parametrize("table", LATER_TABLES)
+def test_later_tables_show_each_company_only_its_rows(later, table):
+    from sqlalchemy import text
+    for company, expected in ((None, 0), (1, 1), (2, 0)):
+        with later.begin() as c:
+            _as(c, company)
+            assert c.execute(text(f"SELECT count(*) FROM {table}")).scalar() == expected, (table, company)
+
+
+@pytest.mark.parametrize("table", LATER_TABLES)
+def test_later_tables_force_rls_even_for_the_owner(later, table):
+    """FORCE: a non-superuser owner login sees nothing without app.company_id (0001's api tables use ENABLE)."""
+    from sqlalchemy import text
+    with later.begin() as c:
+        forced = c.execute(text("SELECT relforcerowsecurity FROM pg_class WHERE relname = :t"), {"t": table}).scalar()
+    assert forced is True
+
+
+def test_api_tables_from_0001_are_enabled_not_forced(engine):
+    """Kept on purpose: the owner login looks rows up by id without a company (sign-in, JWT user, gateway lookups)."""
+    from sqlalchemy import text
+    with engine.begin() as c:
+        rows = dict(c.execute(text("SELECT relname, relforcerowsecurity FROM pg_class WHERE relname IN "
+                                   "('users', 'vendors', 'invoices', 'payment_requests', 'bank_accounts')")).all())
+    assert rows and not any(rows.values())
+
+
+def test_cannot_insert_a_later_row_for_another_company(later):
+    from sqlalchemy import exc, text
+    with pytest.raises(exc.ProgrammingError, match="row-level security"), later.begin() as c:
+        _as(c, 1)
+        c.execute(text("INSERT INTO reimbursement_claims (company_id, invoice_id, employee_id, note, created_at) "
+                       "VALUES (2, 1, 3, '', now())"))
+
+
+def test_subscription_updated_by_must_be_a_user_of_that_company(later):
+    from sqlalchemy import exc, text
+    with pytest.raises(exc.IntegrityError, match="same_company"), later.begin() as c:
+        c.execute(text("UPDATE subscriptions SET updated_by = 3 WHERE company_id = 1"))  # user 3 is company 2's
+
+
+def test_one_active_payment_request_per_invoice(engine):
+    from sqlalchemy import exc, text
+    insert = ("INSERT INTO payment_requests (company_id, invoice_id, vendor_id, bank_account_id, creator_id, amount, "
+              "currency, status, note, created_at) VALUES (1, 1, 1, 1, 1, 100, 'EGP', :s, '', now())")
+    with pytest.raises(exc.IntegrityError, match="one_active_per_invoice"), engine.begin() as c:
+        c.execute(text(insert), {"s": "PENDING_APPROVAL"})  # the seed already has a pending one for invoice 1
+    with engine.begin() as c:  # a rejected request does not count
+        c.execute(text(insert), {"s": "REJECTED"})
+
+
+def test_one_held_bank_account_per_vendor(engine):
+    from sqlalchemy import exc, text
+    insert = ("INSERT INTO bank_accounts (company_id, vendor_id, bank_name, iban, status, times_paid, created_at) "
+              "VALUES (1, 1, 'CIB', :iban, 'on_hold', 0, now())")
+    with engine.begin() as c:
+        c.execute(text(insert), {"iban": "EG380019000500000000263180003"})
+    with pytest.raises(exc.IntegrityError, match="one_on_hold_per_vendor"), engine.begin() as c:
+        c.execute(text(insert), {"iban": "EG380019000500000000263180004"})

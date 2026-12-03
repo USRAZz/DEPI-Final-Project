@@ -30,12 +30,14 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     ForeignKeyConstraint,
+    Index,
     Integer,
     LargeBinary,
     Numeric,
     String,
     UniqueConstraint,
     create_engine,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import Engine
@@ -55,6 +57,10 @@ def _in(table: str, column: str, enum) -> CheckConstraint:
     """CHECK that a text column only holds the values of a shared contract enum."""
     values = ", ".join(f"'{m.value}'" for m in enum)
     return CheckConstraint(f"{column} IN ({values})", name=f"ck_{table}_{column}")
+
+
+_ACTIVE = "status IN ('PENDING_APPROVAL', 'PAID_SIMULATED')"
+_HELD = "status = 'on_hold'"
 
 
 def _tenant_fk(table: str, column: str, target: str) -> ForeignKeyConstraint:
@@ -117,6 +123,9 @@ class BankAccountRow(Base):
         _tenant_fk("bank_accounts", "requested_by", "users"),
         _in("bank_accounts", "status", BankAccountStatus),
         CheckConstraint("times_paid >= 0", name="ck_bank_accounts_times_paid"),
+        # one waiting change per vendor, enforced by the database too (migration 0006)
+        Index("uq_bank_accounts_one_on_hold_per_vendor", "company_id", "vendor_id", unique=True,
+              postgresql_where=text(_HELD), sqlite_where=text(_HELD)),
     )
     id: Mapped[int] = mapped_column(Id, primary_key=True)
     company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
@@ -180,6 +189,8 @@ class SubscriptionRow(Base):
     __table_args__ = (
         CheckConstraint("plan IN ('trial', 'starter', 'business', 'enterprise')", name="ck_subscriptions_plan"),
         CheckConstraint("status IN ('trialing', 'active', 'cancelled')", name="ck_subscriptions_status"),
+        ForeignKeyConstraint(["company_id", "updated_by"], ["users.company_id", "users.id"],
+                             name="fk_subscriptions_updated_by_same_company"),
     )
     company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), primary_key=True)
     plan: Mapped[str] = mapped_column(String(20))
@@ -253,6 +264,9 @@ class PaymentRequestRow(Base):
         _in("payment_requests", "status", InvoiceStatus),
         CheckConstraint("amount > 0", name="ck_payment_requests_amount_positive"),
         CheckConstraint("length(currency) = 3", name="ck_payment_requests_currency_code"),
+        # one active request per invoice, enforced by the database too (migration 0006)
+        Index("uq_payment_requests_one_active_per_invoice", "company_id", "invoice_id", unique=True,
+              postgresql_where=text(_ACTIVE), sqlite_where=text(_ACTIVE)),
     )
     id: Mapped[int] = mapped_column(Id, primary_key=True)
     company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)

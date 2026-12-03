@@ -22,7 +22,7 @@ from securefin_contracts.common import _normalize_eg_iban
 from .deps import ApproverDep, FinanceDep, GatewayDep, StoreDep, UserDep
 from .routes import _account_view, bank_change_view, record_event
 from .schemas import BankChangeView, VendorView
-from .store import DataStore
+from .store import DataStore, DuplicateRecord
 
 router = APIRouter()
 
@@ -113,8 +113,11 @@ def request_bank_change(vendor_id: int, body: BankAccountIn, user: FinanceDep, s
     # audit first and required: a bank change that cannot be recorded does not happen (fail closed)
     record_event(gateway, user, "bank_change_request", "on_hold",
                  {"vendor_id": vendor_id, "iban_last4": iban[-4:], "hold_hours": hold_hours()}, required=True)
-    store.add_bank_account(user.company_id, vendor_id, body.bank_name, iban, user.id,
-                           datetime.now(UTC) + timedelta(hours=hold_hours()))
+    try:
+        store.add_bank_account(user.company_id, vendor_id, body.bank_name, iban, user.id,
+                               datetime.now(UTC) + timedelta(hours=hold_hours()))
+    except DuplicateRecord:  # a request made at the same moment won (database index, migration 0006)
+        raise HTTPException(status.HTTP_409_CONFLICT, ["a bank change for this vendor is already waiting"]) from None
     return bank_change_view(store, vendor_id, user.company_id)
 
 

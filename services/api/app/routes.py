@@ -48,7 +48,7 @@ from .schemas import (
     PendingRow,
     ProposalOut,
 )
-from .store import DataStore, PaymentStateConflict
+from .store import DataStore, DuplicateRecord, PaymentStateConflict
 
 router = APIRouter()
 log = logging.getLogger("api")
@@ -286,11 +286,14 @@ def propose_payment(action: ProposedAction, user: UserDep, store: StoreDep, gate
     if decision.decision == Decision.BLOCK:
         raise HTTPException(status.HTTP_403_FORBIDDEN, decision.reasons or ["the gateway blocked this payment"])
 
-    record = store.add_payment_request(
-        company_id=user.company_id, creator_id=user.id, invoice_id=invoice.id, vendor_id=params.vendor_id,
-        bank_account_id=verified[0].id, amount=params.amount, currency=params.currency,
-        status=InvoiceStatus.PENDING_APPROVAL, created_at=datetime.now(UTC).replace(microsecond=0),
-        note=action.rationale[:500])
+    try:
+        record = store.add_payment_request(
+            company_id=user.company_id, creator_id=user.id, invoice_id=invoice.id, vendor_id=params.vendor_id,
+            bank_account_id=verified[0].id, amount=params.amount, currency=params.currency,
+            status=InvoiceStatus.PENDING_APPROVAL, created_at=datetime.now(UTC).replace(microsecond=0),
+            note=action.rationale[:500])
+    except DuplicateRecord:  # a request made at the same moment won (database index, migration 0006)
+        raise HTTPException(status.HTTP_409_CONFLICT, ["this invoice already has a payment request"]) from None
     if decision.risk_score is not None:
         store.set_risk(record.id, _risk_from_score(decision.risk_score))
     store.update_invoice(invoice.id, status=InvoiceStatus.PENDING_APPROVAL)

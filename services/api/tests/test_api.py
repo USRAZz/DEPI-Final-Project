@@ -162,7 +162,7 @@ class TestApprovals:
 
     def test_cannot_approve_payment_to_unverified_account(self, client, store, gateway):
         account_id = store.payment_request_by_id(PR_188).bank_account_id
-        store.set_account_status(account_id, BankAccountStatus.ON_HOLD)
+        store.set_account_status(account_id, BankAccountStatus.REJECTED)  # not verified
         res = approve(client, PR_188, MONA)
         assert res.status_code == 409 and "not verified" in res.json()["detail"]
         assert gateway.sent == []

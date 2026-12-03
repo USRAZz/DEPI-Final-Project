@@ -330,6 +330,9 @@ class Store:
 
     def add_bank_account(self, company_id: int, vendor_id: int, bank_name: str, iban: str, requested_by: int,
                          hold_until: datetime) -> BankAccount:
+        if any(a.company_id == company_id and a.vendor_id == vendor_id and a.status == BankAccountStatus.ON_HOLD
+               for a in self.bank_accounts.values()):
+            raise DuplicateRecord("on_hold account")  # same rule as the database index (migration 0006)
         account = BankAccount(id=_next_id(self.bank_accounts), company_id=company_id, vendor_id=vendor_id,
                               bank_name=bank_name, iban=iban, status=BankAccountStatus.ON_HOLD,
                               hold_until=hold_until, created_at=datetime.now(UTC))
@@ -378,6 +381,10 @@ class Store:
 
     def add_payment_request(self, **fields) -> PaymentRecord:
         record = PaymentRecord(id=_next_id(self.payment_requests), **fields)
+        active = (InvoiceStatus.PENDING_APPROVAL, InvoiceStatus.PAID_SIMULATED)
+        if record.status in active and any(p.company_id == record.company_id and p.invoice_id == record.invoice_id
+                                           and p.status in active for p in self.payment_requests.values()):
+            raise DuplicateRecord("active payment request")  # same rule as the database index (migration 0006)
         self.payment_requests[record.id] = record
         return record
 
