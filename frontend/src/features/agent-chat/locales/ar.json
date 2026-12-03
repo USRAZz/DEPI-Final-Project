@@ -20,5 +20,9 @@
   "tool.get_transactions": "المدفوعات",
   "tool.get_risk_score": "تقييم المخاطر",
   "tool.search_policies": "سياسة الدفع",
-  "tool.calculate": "الحاسبة"
+  "tool.calculate": "الحاسبة",
+  "proposal.send": "ابعت للاعتماد",
+  "proposal.sending": "جاري الإرسال للبوابة…",
+  "proposal.sent": "اتعمل طلب دفع ومستني الاعتماد:",
+  "proposal.roleCannot": "دورك مينفعش يبعت طلبات دفع."
 }

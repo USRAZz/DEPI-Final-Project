@@ -15,29 +15,37 @@ from securefin_contracts import (
     ApprovalStatus,
     BankAccount,
     BankAccountStatus,
+    Company,
     Invoice,
     InvoiceStatus,
+    Language,
     RiskScore,
+    Role,
     User,
     Vendor,
 )
 from sqlalchemy import func, select, text, update
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from .db import (
     ApprovalResponseRow,
     BankAccountRow,
     CompanyRow,
+    EmployeePayeeRow,
+    InvoiceFileRow,
     InvoiceLineItemRow,
     InvoiceRow,
     PaymentRequestRow,
     PaymentRiskRow,
+    ReimbursementClaimRow,
+    SubscriptionRow,
     UserRow,
     VendorRow,
 )
-from .models import ACCOUNT_FACTS, PaymentRecord
-from .store import ApprovalEntry, PaymentStateConflict, Store
+from .models import ACCOUNT_FACTS, Claim, PaymentRecord, Subscription
+from .store import ApprovalEntry, DuplicateRecord, PaymentStateConflict, Store, same_invoice_no
 
 
 def _utc(value):
@@ -52,7 +60,11 @@ def _cols(row, *, skip: tuple[str, ...] = ()) -> dict:
 
 
 def _user(row: UserRow | None) -> User | None:
-    return User.model_validate(_cols(row)) if row else None
+    return User.model_validate(_cols(row, skip=("password_hash",))) if row else None
+
+
+def _company(row: CompanyRow | None) -> Company | None:
+    return Company.model_validate(_cols(row)) if row else None
 
 
 def _vendor(row: VendorRow | None) -> Vendor | None:
@@ -194,6 +206,7 @@ class SqlStore:
             if row is None or row.status != InvoiceStatus.PENDING_APPROVAL.value:
                 raise PaymentStateConflict(request_id)
             row.status = InvoiceStatus.PAID_SIMULATED.value
+            row.paid_at = datetime.now(UTC)
             s.execute(update(BankAccountRow).where(BankAccountRow.id == row.bank_account_id)
                       .values(times_paid=BankAccountRow.times_paid + 1))
             return _payment(row)
@@ -213,6 +226,206 @@ class SqlStore:
         with self._session.begin() as s:
             s.execute(update(BankAccountRow).where(BankAccountRow.id == account_id).values(status=status.value))
 
+    # -- sign-in, companies and users -------------------------------------------
+
+    def company(self, company_id: int) -> Company | None:
+        return _company(self._one(select(CompanyRow).where(CompanyRow.id == company_id)))
+
+    def user_by_email(self, email: str) -> User | None:
+        return _user(self._one(select(UserRow).where(func.lower(UserRow.email) == email.strip().lower())))
+
+    def password_hash(self, user_id: int) -> str | None:
+        return self._one(select(UserRow.password_hash).where(UserRow.id == user_id))
+
+    def set_password(self, user_id: int, password_hash: str) -> None:
+        with self._session.begin() as s:
+            s.execute(update(UserRow).where(UserRow.id == user_id).values(password_hash=password_hash))
+
+    def add_company(self, name: str, tax_id: str | None = None, default_language: Language = Language.AR) -> Company:
+        with self._session.begin() as s:
+            row = CompanyRow(name=name, tax_id=tax_id, default_language=default_language.value,
+                             created_at=datetime.now(UTC))
+            s.add(row)
+            s.flush()
+            return _company(row)
+
+    def add_user(self, company_id: int, email: str, full_name: str, role: Role, language: Language,
+                 password_hash: str | None) -> User:
+        if self.user_by_email(email) is not None:
+            raise DuplicateRecord("email")
+        try:
+            with self._session.begin() as s:
+                row = UserRow(company_id=company_id, email=email.strip().lower(), full_name=full_name, role=role.value,
+                              language=language.value, is_active=True, created_at=datetime.now(UTC),
+                              password_hash=password_hash)
+                s.add(row)
+                s.flush()
+                return _user(row)
+        except IntegrityError:
+            raise DuplicateRecord("email") from None
+
+    def update_user(self, user_id: int, **changes) -> User:
+        values = {k: (v.value if hasattr(v, "value") else v) for k, v in changes.items()}
+        with self._session.begin() as s:
+            s.execute(update(UserRow).where(UserRow.id == user_id).values(**values))
+        return self.user(user_id)
+
+    def company_users(self, company_id: int) -> list[User]:
+        with self._tenant(company_id) as s:
+            rows = s.scalars(select(UserRow).where(UserRow.company_id == company_id).order_by(UserRow.id))
+            return [_user(r) for r in rows]
+
+    # -- vendors and bank accounts ----------------------------------------------
+
+    def company_vendors(self, company_id: int) -> list[Vendor]:
+        with self._tenant(company_id) as s:
+            rows = s.scalars(select(VendorRow).where(VendorRow.company_id == company_id)
+                             .order_by(func.lower(VendorRow.name)))
+            return [_vendor(r) for r in rows]
+
+    def subscription(self, company_id: int) -> Subscription | None:
+        row = self._tenant_one(company_id, select(SubscriptionRow).where(SubscriptionRow.company_id == company_id))
+        if row is None:
+            return None
+        return Subscription(company_id=row.company_id, plan=row.plan, status=row.status,
+                            started_at=_utc(row.started_at), current_period_end=_utc(row.current_period_end),
+                            updated_by=row.updated_by)
+
+    def set_subscription(self, sub: Subscription) -> None:
+        with self._tenant(sub.company_id) as s:
+            row = s.get(SubscriptionRow, sub.company_id)
+            if row is None:
+                s.add(SubscriptionRow(**sub.model_dump()))
+            else:
+                for k, v in sub.model_dump().items():
+                    setattr(row, k, v)
+
+    def employee_vendor(self, company_id: int, user_id: int) -> int | None:
+        row = self._tenant_one(company_id, select(EmployeePayeeRow).where(
+            EmployeePayeeRow.company_id == company_id, EmployeePayeeRow.user_id == user_id))
+        return row.vendor_id if row else None
+
+    def link_employee_vendor(self, company_id: int, user_id: int, vendor_id: int) -> None:
+        with self._tenant(company_id) as s:
+            s.add(EmployeePayeeRow(company_id=company_id, user_id=user_id, vendor_id=vendor_id))
+
+    def employee_of_vendor(self, company_id: int, vendor_id: int) -> int | None:
+        row = self._tenant_one(company_id, select(EmployeePayeeRow).where(
+            EmployeePayeeRow.company_id == company_id, EmployeePayeeRow.vendor_id == vendor_id))
+        return row.user_id if row else None
+
+    def add_claim(self, company_id: int, invoice_id: int, employee_id: int, note: str) -> Claim:
+        try:
+            with self._tenant(company_id) as s:
+                row = ReimbursementClaimRow(company_id=company_id, invoice_id=invoice_id, employee_id=employee_id,
+                                            note=note, created_at=datetime.now(UTC).replace(microsecond=0))
+                s.add(row)
+                s.flush()
+                return _claim(row)
+        except IntegrityError:
+            raise DuplicateRecord("invoice_id") from None
+
+    def company_claims(self, company_id: int) -> list[Claim]:
+        with self._tenant(company_id) as s:
+            rows = s.scalars(select(ReimbursementClaimRow).where(ReimbursementClaimRow.company_id == company_id)
+                             .order_by(ReimbursementClaimRow.id.desc()))
+            return [_claim(r) for r in rows]
+
+    def claim_for_invoice(self, company_id: int, invoice_id: int) -> Claim | None:
+        row = self._tenant_one(company_id, select(ReimbursementClaimRow).where(
+            ReimbursementClaimRow.company_id == company_id, ReimbursementClaimRow.invoice_id == invoice_id))
+        return _claim(row) if row else None
+
+    def add_vendor(self, company_id: int, name: str, tax_id: str | None = None) -> Vendor:
+        with self._session.begin() as s:
+            row = VendorRow(company_id=company_id, name=name, tax_id=tax_id, created_at=datetime.now(UTC))
+            s.add(row)
+            s.flush()
+            return _vendor(row)
+
+    def add_bank_account(self, company_id: int, vendor_id: int, bank_name: str, iban: str, requested_by: int,
+                         hold_until: datetime) -> BankAccount:
+        with self._session.begin() as s:
+            row = BankAccountRow(company_id=company_id, vendor_id=vendor_id, bank_name=bank_name, iban=iban,
+                                 status=BankAccountStatus.ON_HOLD.value, hold_until=hold_until,
+                                 requested_by=requested_by, times_paid=0, created_at=datetime.now(UTC))
+            s.add(row)
+            s.flush()
+            return _account(row)
+
+    def verify_account(self, account_id: int, verified_by: int) -> None:
+        with self._session.begin() as s:
+            s.execute(update(BankAccountRow).where(BankAccountRow.id == account_id)
+                      .values(status=BankAccountStatus.VERIFIED.value, verified_by=verified_by))
+
+    # -- invoices and payment requests ------------------------------------------
+
+    def invoice_by_sha(self, company_id: int, file_sha256: str) -> Invoice | None:
+        return _invoice(self._tenant_one(company_id, select(InvoiceRow).where(
+            InvoiceRow.company_id == company_id, InvoiceRow.file_sha256 == file_sha256)))
+
+    def invoice_by_number(self, company_id: int, vendor_id: int, invoice_no: str) -> Invoice | None:
+        # invoice_no lives inside the JSON fields; a company has few enough invoices per vendor to compare here
+        with self._tenant(company_id) as s:
+            rows = s.scalars(select(InvoiceRow).where(InvoiceRow.company_id == company_id,
+                                                      InvoiceRow.vendor_id == vendor_id).order_by(InvoiceRow.id))
+            for row in rows:
+                inv = _invoice(row)
+                if inv.fields is not None and same_invoice_no(inv.fields.invoice_no, invoice_no):
+                    return inv
+        return None
+
+    def save_invoice_file(self, company_id: int, file_sha256: str, content_type: str, content: bytes) -> None:
+        with self._tenant(company_id) as s:
+            if s.get(InvoiceFileRow, (company_id, file_sha256)) is None:
+                s.add(InvoiceFileRow(company_id=company_id, file_sha256=file_sha256, content_type=content_type,
+                                     content=content, created_at=datetime.now(UTC).replace(microsecond=0)))
+
+    def has_invoice_file(self, company_id: int, file_sha256: str) -> bool:
+        with self._tenant(company_id) as s:
+            return s.scalar(select(InvoiceFileRow.file_sha256).where(
+                InvoiceFileRow.company_id == company_id, InvoiceFileRow.file_sha256 == file_sha256)) is not None
+
+    def invoice_file(self, company_id: int, file_sha256: str) -> tuple[str, bytes] | None:
+        row = self._tenant_one(company_id, select(InvoiceFileRow).where(
+            InvoiceFileRow.company_id == company_id, InvoiceFileRow.file_sha256 == file_sha256))
+        return (row.content_type, row.content) if row else None
+
+    def add_invoice(self, **fields) -> Invoice:
+        draft = Invoice(id=0, **fields)  # validates every field before anything is written
+        data = draft.model_dump(mode="json", exclude={"id"})
+        data["created_at"] = draft.created_at
+        try:
+            with self._session.begin() as s:
+                row = InvoiceRow(**data)
+                s.add(row)
+                s.flush()
+                invoice = draft.model_copy(update={"id": row.id})
+                s.add_all(_line_items(invoice))
+                return _invoice(row)
+        except IntegrityError:
+            raise DuplicateRecord("file_sha256") from None
+
+    def update_invoice(self, invoice_id: int, **changes) -> Invoice:
+        current = self.invoice_by_id(invoice_id)
+        updated = Invoice.model_validate({**current.model_dump(), **changes})
+        data = updated.model_dump(mode="json", exclude={"id", "created_at", "company_id"})
+        with self._session.begin() as s:
+            s.execute(update(InvoiceRow).where(InvoiceRow.id == invoice_id).values(**data))
+        return self.invoice_by_id(invoice_id)
+
+    def add_payment_request(self, **fields) -> PaymentRecord:
+        draft = PaymentRecord(id=0, **fields)
+        with self._session.begin() as s:
+            row = PaymentRequestRow(**{**draft.model_dump(mode="python", exclude={"id"} | ACCOUNT_FACTS), "status": draft.status.value})
+            s.add(row)
+            s.flush()
+            return _payment(row)
+
+    def set_risk(self, request_id: int, risk: RiskScore) -> None:
+        with self._session.begin() as s:
+            s.merge(PaymentRiskRow(payment_request_id=request_id, **risk.model_dump(mode="json")))
+
     # -- loading ---------------------------------------------------------------
 
     def is_empty(self) -> bool:
@@ -230,6 +443,11 @@ class SqlStore:
                                    f"(SELECT coalesce(max(id), 0) + 1 FROM {table}), false)"))
 
 
+def _claim(row: ReimbursementClaimRow) -> Claim:
+    return Claim(id=row.id, company_id=row.company_id, invoice_id=row.invoice_id, employee_id=row.employee_id,
+                 note=row.note, created_at=_utc(row.created_at))
+
+
 def _line_items(inv: Invoice) -> list[InvoiceLineItemRow]:
     """The extractor's line items as NUMERIC rows, numbered from 1 in document order."""
     items = inv.fields.line_items if inv.fields else []
@@ -243,7 +461,8 @@ def _insert_all(s: Session, data: Store) -> None:
         return {**model.model_dump(mode="python"), **extra}
 
     s.add_all(CompanyRow(**dumped(c, default_language=c.default_language.value)) for c in data.companies.values())
-    s.add_all(UserRow(**dumped(u, role=u.role.value, language=u.language.value)) for u in data.users.values())
+    s.add_all(UserRow(**dumped(u, role=u.role.value, language=u.language.value), password_hash=data.passwords.get(u.id))
+              for u in data.users.values())
     s.add_all(VendorRow(**dumped(v)) for v in data.vendors.values())
     s.flush()
     requested_by = {vendor_id: user_id for vendor_id, user_id in data.bank_change_requested_by.items()}
@@ -260,3 +479,25 @@ def _insert_all(s: Session, data: Store) -> None:
     s.flush()
     s.add_all(PaymentRiskRow(payment_request_id=rid, **r.model_dump(mode="json"))
               for rid, r in data.risks.items())
+    s.flush()
+    created = datetime.now(UTC).replace(microsecond=0)
+    _insert_per_company(s, [SubscriptionRow(**sub.model_dump()) for sub in data.subscriptions.values()] + [
+        InvoiceFileRow(company_id=company_id, file_sha256=sha, content_type=content_type, content=content,
+                       created_at=created)
+        for (company_id, sha), (content_type, content) in data.files.items()])
+
+
+def _insert_per_company(s: Session, rows: list) -> None:
+    """Rows of tables with FORCE row-level security (migrations 0003-0005): even the table owner must name the
+    company, so on PostgreSQL each company's rows go in with app.company_id set to it."""
+    if s.get_bind().dialect.name != "postgresql":
+        s.add_all(rows)
+        return
+    by_company: dict[int, list] = {}
+    for row in rows:
+        by_company.setdefault(row.company_id, []).append(row)
+    for company_id, group in by_company.items():
+        s.execute(text("SELECT set_config('app.company_id', :c, true)"), {"c": str(company_id)})
+        s.add_all(group)
+        s.flush()
+    s.execute(text("SELECT set_config('app.company_id', '', true)"))

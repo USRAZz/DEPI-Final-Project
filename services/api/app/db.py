@@ -31,6 +31,7 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Integer,
+    LargeBinary,
     Numeric,
     String,
     UniqueConstraint,
@@ -39,7 +40,6 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
-from sqlalchemy.pool import NullPool
 
 Json = JSON().with_variant(JSONB(), "postgresql")
 Id = BigInteger().with_variant(Integer, "sqlite")  # BIGINT ids; SQLite only auto-increments INTEGER PRIMARY KEY
@@ -93,6 +93,7 @@ class UserRow(Base):
     language: Mapped[str] = mapped_column(String(2), default="ar")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(Timestamp)
+    password_hash: Mapped[str | None] = mapped_column(String(255))  # migration 0002; NULL = cannot sign in
 
 
 class VendorRow(Base):
@@ -160,6 +161,66 @@ class InvoiceRow(Base):
     ocr_confidence: Mapped[float | None] = mapped_column(Float)
 
 
+class InvoiceFileRow(Base):
+    """The uploaded file itself, so every server instance can show it (Vercel functions share no disk)."""
+
+    __tablename__ = "invoice_files"
+    __table_args__ = (CheckConstraint("length(file_sha256) = 64", name="ck_invoice_files_file_sha256"),)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), primary_key=True)
+    file_sha256: Mapped[str] = mapped_column(String(64), primary_key=True)
+    content_type: Mapped[str] = mapped_column(String(100))
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column(Timestamp)
+
+
+class SubscriptionRow(Base):
+    """The company's plan; no row = trial (services/api/app/billing.py)."""
+
+    __tablename__ = "subscriptions"
+    __table_args__ = (
+        CheckConstraint("plan IN ('trial', 'starter', 'business', 'enterprise')", name="ck_subscriptions_plan"),
+        CheckConstraint("status IN ('trialing', 'active', 'cancelled')", name="ck_subscriptions_status"),
+    )
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), primary_key=True)
+    plan: Mapped[str] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(20))
+    started_at: Mapped[datetime] = mapped_column(Timestamp)
+    current_period_end: Mapped[datetime] = mapped_column(Timestamp)
+    updated_by: Mapped[int | None] = mapped_column(Id)
+
+
+class EmployeePayeeRow(Base):
+    """An employee's reimbursement payee: a vendor record (with the usual bank-account hold and confirmation)."""
+
+    __tablename__ = "employee_payees"
+    __table_args__ = (
+        _tenant_fk("employee_payees", "user_id", "users"),
+        _tenant_fk("employee_payees", "vendor_id", "vendors"),
+        UniqueConstraint("company_id", "vendor_id", name="uq_employee_payees_company_id_vendor_id"),
+    )
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(Id, primary_key=True)
+    vendor_id: Mapped[int] = mapped_column(Id)
+
+
+class ReimbursementClaimRow(Base):
+    """An expense an employee paid and asks back: the receipt is an invoice (read like any other) paid to them."""
+
+    __tablename__ = "reimbursement_claims"
+    __table_args__ = (
+        _tenant_key("reimbursement_claims"),
+        _tenant_fk("reimbursement_claims", "invoice_id", "invoices"),
+        _tenant_fk("reimbursement_claims", "employee_id", "users"),
+        UniqueConstraint("company_id", "invoice_id", name="uq_reimbursement_claims_company_id_invoice_id"),
+    )
+    id: Mapped[int] = mapped_column(Id, primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
+    invoice_id: Mapped[int] = mapped_column(Id)
+    employee_id: Mapped[int] = mapped_column(Id)
+    note: Mapped[str] = mapped_column(String(500), default="")
+    created_at: Mapped[datetime] = mapped_column(Timestamp)
+
+
 class InvoiceLineItemRow(Base):
     """The invoice's items as NUMERIC rows (fields.line_items stays the extractor's raw output)."""
 
@@ -204,6 +265,7 @@ class PaymentRequestRow(Base):
     status: Mapped[str] = mapped_column(String(30), index=True)
     note: Mapped[str] = mapped_column(String(500), default="")
     created_at: Mapped[datetime] = mapped_column(Timestamp)
+    paid_at: Mapped[datetime | None] = mapped_column(Timestamp)  # migration 0002; set by mark_paid
 
 
 class PaymentRiskRow(Base):
@@ -303,7 +365,13 @@ def make_engine(url: str) -> Engine:
     url = normalize_url(url)
     # pool_pre_ping: serverless databases (Neon) close idle connections.
     if os.environ.get("VERCEL"):
-        # Many short-lived function instances: hold no idle connections and let the database's
-        # own pooler (Neon's "-pooler" host) share them.
-        return create_engine(url, pool_pre_ping=True, poolclass=NullPool)
+        return create_engine(url, **serverless_pool())
     return create_engine(url, pool_pre_ping=True)
+
+
+def serverless_pool() -> dict:
+    """Vercel: a warm function instance serves many requests, so it keeps a few connections open (a new TLS
+    connection per query made a list page take 48 s). Recycled before Neon's pooler drops idle ones; psycopg's
+    automatic prepared statements are off because Neon's pooler hands each transaction to any server connection."""
+    return {"pool_size": 2, "max_overflow": 4, "pool_recycle": 240, "pool_pre_ping": True,
+            "connect_args": {"prepare_threshold": None}}

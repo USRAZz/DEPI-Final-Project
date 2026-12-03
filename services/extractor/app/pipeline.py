@@ -2,6 +2,7 @@
 OCR -> LLM 1 (raw text -> fields) -> GATE 1 (checks) -> LLM 2 (category) -> GATE 2 (duplicate) -> result.
 Saving to the database is the API's job; this returns a clear result object."""
 import json
+import logging
 import os
 import re
 import time
@@ -15,6 +16,8 @@ from ai_core.prompts import load_prompt, untrusted
 
 from .ocr import extract_text_and_confidence
 from .schemas import CATEGORIES, CategoryResult, ExtractionResult, InvoiceFields
+
+log = logging.getLogger(__name__)
 
 _SEEN: dict[str, str] = {}  # in-memory duplicate memory for local tests; Ziad's risk service replaces it
 
@@ -82,9 +85,10 @@ def process_invoice(path, *, invoice_id: str | None = None, llm_extract=None, ll
     try:
         text, ocr_confidence = extract_text_and_confidence(path)
     except Exception as e:
-        return result("FAILED", issues=[f"OCR failed: {e}"])
+        log.warning("OCR failed: %s", e)
+        return result("FAILED", issues=[f"OCR failed: {e}"], issue_codes=["OCR_FAILED"])
     if len(text.strip()) < 20:
-        return result("FAILED", issues=["OCR returned almost no text"], ocr_chars=len(text))
+        return result("FAILED", issues=["OCR returned almost no text"], issue_codes=["OCR_FAILED"], ocr_chars=len(text))
 
     # IBAN and tax id are read by code and masked out of the text: they never reach the LLM provider.
     ibans, tax_ids = find_ibans(text), find_tax_ids(text)
@@ -92,16 +96,23 @@ def process_invoice(path, *, invoice_id: str | None = None, llm_extract=None, ll
     injected = find_instructions(text)
 
     # 2) LLM 1: the ONLY step that sees the (masked) OCR text. No tools; JSON only.
-    llm_extract = llm_extract or get_llm("extractor")
     system = load_prompt("extractor", json_schema=json.dumps(InvoiceFields.model_json_schema(), ensure_ascii=False))
     try:
+        llm_extract = llm_extract or get_llm("extractor")
         fields = llm_extract.structured([{"role": "system", "content": system},
                                          {"role": "user", "content": untrusted(mask_sensitive(text))}],
                                         InvoiceFields, budget=budget)
     except (StructuredOutputError, BudgetExceeded) as e:
-        codes = [INJECTION_CODE] if injected else []
-        return result("FAILED", issues=[f"extraction failed: {e}"] + [ISSUE_MESSAGES[c] for c in codes],
+        log.warning("extraction failed after OCR (%s chars): %s", len(text), e)
+        codes = ["EXTRACTION_FAILED"] + ([INJECTION_CODE] if injected else [])
+        return result("FAILED", issues=[f"extraction failed: {e}"] + [ISSUE_MESSAGES[c] for c in codes if c in ISSUE_MESSAGES],
                       issue_codes=codes, ocr_chars=len(text))
+    except Exception as e:  # noqa: BLE001 - no key, every provider out of quota, provider down: a person reads it
+        log.warning("LLM unavailable for extraction: %s: %s", type(e).__name__, e)
+        codes = ["LLM_UNAVAILABLE"] + ([INJECTION_CODE] if injected else [])
+        return result("FAILED", issues=[f"LLM unavailable: {type(e).__name__}"]
+                      + [ISSUE_MESSAGES[c] for c in codes if c in ISSUE_MESSAGES],
+                      issue_codes=codes, ocr_chars=len(text), ocr_confidence=ocr_confidence)
 
     fields = fields.model_copy(update={"iban": ibans[0] if ibans else None,
                                        "tax_id": tax_ids[0] if tax_ids else None})
@@ -113,19 +124,19 @@ def process_invoice(path, *, invoice_id: str | None = None, llm_extract=None, ll
     issues = [ISSUE_MESSAGES[c] for c in codes]
 
     # 4) LLM 2: sees only the validated fields, never the raw text
-    llm_categorize = llm_categorize or get_llm("categorizer")
     summary = {"vendor_name": fields.vendor_name, "total_amount": fields.total_amount, "currency": fields.currency,
                "items": [i.description for i in fields.line_items][:20]}
     system = load_prompt("categorize", categories=", ".join(CATEGORIES),
                          json_schema=json.dumps(CategoryResult.model_json_schema(), ensure_ascii=False))
     try:
+        llm_categorize = llm_categorize or get_llm("categorizer")
         category = llm_categorize.structured([{"role": "system", "content": system},
                                               {"role": "user", "content": untrusted(json.dumps(summary, ensure_ascii=False))}],
                                              CategoryResult, budget=budget)
         if category.confidence < 0.5:
             codes.append("LOW_CATEGORY_CONFIDENCE")
             issues.append(ISSUE_MESSAGES["LOW_CATEGORY_CONFIDENCE"])
-    except (StructuredOutputError, BudgetExceeded) as e:
+    except Exception as e:  # noqa: BLE001 - the category is optional: never lose the extracted fields over it
         category = None
         codes.append("CATEGORIZATION_FAILED")
         issues.append(f"{ISSUE_MESSAGES['CATEGORIZATION_FAILED']}: {e}")

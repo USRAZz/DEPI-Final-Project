@@ -80,3 +80,13 @@ eval/output/
 
 # n8n credentials filled in from n8n/credentials.example.json
 n8n/credentials.json
+
+# database backups (ops/README.md): never commit them
+backups/
+.local/
+.vercel-build/
+.vercel-link-tmp/
+
+# Playwright output
+frontend/test-results/
+frontend/playwright-report/

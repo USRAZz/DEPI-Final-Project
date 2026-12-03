@@ -18,8 +18,14 @@
   "pending.action": "Action",
   "pending.review": "Review",
   "alerts.title": "Alerts",
-  "alerts.duplicateTitle": "Possible duplicate invoice",
-  "alerts.duplicateBody": "Nile Paper · same number and amount paid on Oct 12",
   "alerts.bankTitle": "Bank account change requested",
-  "alerts.bankBody": "Egyptian Packaging · new account held for 48 h"
+  "actions.upload": "Upload invoice",
+  "actions.export": "Bank file (CSV)",
+  "kpi.none": "Nothing",
+  "pending.all": "All requests",
+  "pending.empty": "No payments awaiting approval.",
+  "alerts.none": "No alerts right now.",
+  "alerts.invoiceTitle": "Invoice needs attention · {{vendor}}",
+  "alerts.bankBody": "{{vendor}} · new account held for 48 h",
+  "chart.title": "Paid in recent months (EGP)"
 }

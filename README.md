@@ -45,6 +45,46 @@ make lint
 CI (`.github/workflows/ci.yml`) runs all of these on every pull request, plus the migrations on PostgreSQL and the
 frontend build.
 
+## Run without Docker, test end to end, deploy
+
+```powershell
+python -m venv .venv; .venv\Scripts\activate
+pip install -e contracts -r services/api/requirements-dev.txt -r services/gateway/requirements-dev.txt `
+  -r services/risk/requirements-dev.txt -r services/agent/requirements-dev.txt -r services/extractor/requirements-dev.txt
+cd frontend; npm install; cd ..      # once
+python scripts/dev_stack.py          # services 8000-8004 + screens on http://localhost:5173, one terminal, Ctrl+C stops all
+                                     # (--memory: no database; --no-frontend: services only)
+python scripts/e2e_smoke.py          # upload -> gateway -> 2 HMAC approvals -> execute-check -> bank CSV -> audit (30 checks)
+```
+
+**Local database.** With `DATABASE_URL` in `.env`, `dev_stack.py` runs the api and the gateway on that PostgreSQL
+database, and the data survives restarts; without it (or with `--memory`) every start is fresh sample data. Use a
+database of its own, never the site's: on the same Neon server, `CREATE DATABASE securefin_dev`, then
+`cd services/api; $env:DATABASE_URL="<its direct URL>"; python -m alembic upgrade head; python -m app.seed`. Also put
+fixed `APPROVAL_HMAC_KEY` and `JWT_SECRET` values in `.env` (approvals are signed and stored).
+
+Sample users (sample data only): `karim@example.com` (Admin), `mona@example.com` (Approver), `sara@example.com`
+(Accountant), `viewer@example.com` (Viewer); password `SecureFin@2026`. Sign-in is a JWT (`POST /auth/login`);
+the `X-User-Id` development login is off on deployments.
+
+**Vercel** (one project: the screens as static files, the five services in one Python function; only the api is
+reachable, under `/api`, and the services still talk to each other with their own tokens):
+
+```powershell
+cd frontend; npm run build; cd ..
+python scripts/build_vercel.py
+cd .vercel-build; vercel deploy --prod
+python scripts/e2e_smoke.py https://<project>.vercel.app/api
+```
+
+Project environment variables: `JWT_SECRET` and `APPROVAL_HMAC_KEY` (required, 32+ random characters),
+`DATABASE_URL` (PostgreSQL: the Neon integration on Vercel sets it; run `alembic upgrade head` and `python -m app.seed`
+from `services/api` against the *direct* URL once; without it each function instance keeps its own in-memory sample
+data; run `python -m app.seed --refresh-dates` when the sample requests pass the gateway's 72 h window),
+`OPENROUTER_API_KEY` / `GROQ_API_KEY` (the assistant, reports and the invoice reader; without a key invoices go to a
+person as NEEDS-REVIEW with `LLM_UNAVAILABLE`). Scanned PDFs need OCR (PaddleOCR / Tesseract), which runs in Docker,
+not on Vercel; text-layer PDFs and images with a vision model work there.
+
 ## AI part (Yousra)
 
 - Prompts: `prompts/*_v1.md`, loaded by `ai_core/prompts.py`. Every outside text is wrapped as untrusted data.

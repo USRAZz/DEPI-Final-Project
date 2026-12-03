@@ -20,5 +20,9 @@
   "tool.get_transactions": "payments",
   "tool.get_risk_score": "risk scores",
   "tool.search_policies": "payment policy",
-  "tool.calculate": "calculator"
+  "tool.calculate": "calculator",
+  "proposal.send": "Send for approval",
+  "proposal.sending": "Sending to the gateway…",
+  "proposal.sent": "Payment request created, awaiting approval:",
+  "proposal.roleCannot": "Your role cannot send payment requests."
 }

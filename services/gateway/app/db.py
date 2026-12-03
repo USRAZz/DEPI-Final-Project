@@ -10,10 +10,24 @@ from contextlib import contextmanager
 from sqlalchemy import Engine, create_engine, text
 
 
+def normalize_url(url: str) -> str:
+    """Neon and Vercel hand out postgres:// or postgresql:// URLs; SQLAlchemy needs the psycopg driver named."""
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix):]
+    return url
+
+
 def build_engine() -> Engine | None:
     """None when DATABASE_URL is not set (local runs and unit tests use the in-memory stores)."""
     url = os.environ.get("DATABASE_URL")
-    return create_engine(url, pool_pre_ping=True) if url else None
+    if not url:
+        return None
+    if os.environ.get("VERCEL"):
+        # a warm instance serves many requests: keep a few connections (see services/api/app/db.py serverless_pool)
+        return create_engine(normalize_url(url), pool_size=2, max_overflow=4, pool_recycle=240, pool_pre_ping=True,
+                             connect_args={"prepare_threshold": None})
+    return create_engine(normalize_url(url), pool_pre_ping=True)
 
 
 @contextmanager

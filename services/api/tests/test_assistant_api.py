@@ -1,5 +1,7 @@
 """The assistant's read endpoints, chat/reports through the agent, and two payment fixes (double execute, account of
 another vendor). Every store test runs on the in-memory store and on SQLite, like test_api.py."""
+from datetime import UTC, datetime
+
 import httpx
 import pytest
 from app import assistant
@@ -18,7 +20,6 @@ from app.store import (
     seeded_store,
 )
 from fastapi.testclient import TestClient
-from securefin_contracts import InvoiceStatus
 from tests.fakes import FakeGateway, sql_store_with_sample_data
 
 
@@ -40,7 +41,7 @@ def as_user(user_id):
 
 def test_invoices_list_has_the_tool_shape_newest_first(client):
     rows = client.get("/invoices", headers=as_user(KARIM)).json()
-    assert {r["id"] for r in rows} == {INV_0371, INV_0412, 415, 416, 417}
+    assert {r["id"] for r in rows} == {INV_0371, INV_0412, 415, 416, 417, 381, 382}
     flagged = next(r for r in rows if r["id"] == INV_0412)
     assert flagged == {**flagged, "vendor_name": "Nile Paper", "invoice_number": "INV-2026-0412", "status": "FLAGGED",
                        "total_amount": 15400.0, "invoice_date": "2026-10-28", "duplicate_of": INV_0371}
@@ -87,10 +88,13 @@ def test_an_unscored_invoice_says_so(client):
 
 
 def test_transactions_list_paid_requests_only(client, store):
-    assert client.get("/transactions", headers=as_user(KARIM)).json() == []
-    store.set_request_status(PR_189, InvoiceStatus.PAID_SIMULATED)
-    [row] = client.get("/transactions", headers=as_user(KARIM)).json()
-    assert row["payment_request_id"] == PR_189 and row["amount"] == 2300.0 and row["vendor_name"] == "Cairo Net"
+    sample_paid = {180, 181, 182}  # app/store.py: the sample payments already paid
+    assert {r["payment_request_id"] for r in client.get("/transactions", headers=as_user(KARIM)).json()} == sample_paid
+    store.mark_paid(PR_189)
+    rows = client.get("/transactions", headers=as_user(KARIM)).json()
+    row = next(r for r in rows if r["payment_request_id"] == PR_189)
+    assert row["amount"] == 2300.0 and row["vendor_name"] == "Cairo Net"
+    assert row["date"] == datetime.now(UTC).date().isoformat()  # paid_at, not the request's date
     assert client.get("/transactions", params={"date_to": "2000-01-01"}, headers=as_user(KARIM)).json() == []
 
 

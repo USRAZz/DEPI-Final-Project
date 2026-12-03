@@ -13,9 +13,10 @@ The user's id and role are taken from the session and sent to the agent; the req
 """
 import os
 from datetime import date
+from typing import Annotated
 
 import httpx
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Header, HTTPException, Query, status
 from pydantic import ValidationError
 from securefin_contracts import ChatRequest, ChatResponse, Invoice, InvoiceStatus, Report, ReportRequest
 
@@ -82,12 +83,12 @@ def list_invoices(user: UserDep, store: StoreDep, vendor_name: str | None = None
 @router.get("/transactions")
 def list_transactions(user: UserDep, store: StoreDep, date_from: date | None = None,
                       date_to: date | None = None) -> list[dict]:
-    """Paid (simulated) payment requests. `date` is the request's date: payments carry no separate paid-at time yet."""
+    """Paid (simulated) payment requests. `date` is when it was paid (paid_at; the request's date for older rows)."""
     paid = [p for p in store.company_requests(user.company_id) if p.status == InvoiceStatus.PAID_SIMULATED]
     vendors = _vendor_names(store, user.company_id, (p.vendor_id for p in paid))
     rows = []
     for p in paid:
-        d = p.created_at.date()
+        d = (p.paid_at or p.created_at).date()
         if date_from and d < date_from or date_to and d > date_to:
             continue
         rows.append({"date": d.isoformat(), "payment_request_id": p.id, "invoice_id": p.invoice_id,
@@ -110,8 +111,14 @@ def invoice_risk(invoice_id: int, user: UserDep, store: StoreDep) -> dict:
 
 # ------------------------------------------------------------------------------------------- to the agent
 
-def _agent_call(path: str, body: dict, user) -> httpx.Response:
+Authorization = Annotated[str | None, Header()]
+
+
+def _agent_call(path: str, body: dict, user, authorization: str | None = None) -> httpx.Response:
     headers = {"X-User-Id": str(user.id), "X-User-Role": user.role.value}
+    if authorization and authorization.lower().startswith("bearer "):
+        # the agent's tools call this api back with the user's own token: same user, same company, same role
+        headers["Authorization"] = authorization
     if token := os.getenv("AGENT_SERVICE_TOKEN", ""):
         headers["X-Service-Token"] = token
     try:
@@ -125,9 +132,9 @@ def _agent_call(path: str, body: dict, user) -> httpx.Response:
 
 
 @router.post("/chat")
-def chat(req: ChatRequest, user: UserDep) -> ChatResponse:
+def chat(req: ChatRequest, user: UserDep, authorization: Authorization = None) -> ChatResponse:
     """The assistant. It only proposes: a proposed payment still goes through POST /payments/propose and the gateway."""
-    resp = _agent_call("/v1/chat", req.model_dump(mode="json"), user)
+    resp = _agent_call("/v1/chat", req.model_dump(mode="json"), user, authorization)
     try:
         return ChatResponse.model_validate_json(resp.content)
     except ValidationError:
@@ -135,8 +142,8 @@ def chat(req: ChatRequest, user: UserDep) -> ChatResponse:
 
 
 @router.post("/reports")
-def report(req: ReportRequest, user: UserDep) -> Report:
-    resp = _agent_call("/v1/reports", req.model_dump(mode="json"), user)
+def report(req: ReportRequest, user: UserDep, authorization: Authorization = None) -> Report:
+    resp = _agent_call("/v1/reports", req.model_dump(mode="json"), user, authorization)
     try:
         return Report.model_validate_json(resp.content)
     except ValidationError:

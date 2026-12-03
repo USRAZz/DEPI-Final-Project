@@ -13,20 +13,55 @@ from securefin_contracts import (
     ApprovalRequest,
     ApprovalResult,
     ApprovalStatus,
+    AuthorizeRequest,
+    Decision,
     ExecuteCheckRequest,
     ExecuteCheckResult,
+    GatewayDecision,
     InvoiceStatus,
     Role,
 )
+from securefin_contracts.actions import CreatePaymentParams
+
+CREATOR_ROLES = {Role.ACCOUNTANT, Role.ADMIN}  # policies/role_tools.yaml: who may call create_payment_request
 
 DUAL_APPROVAL_LIMIT = Decimal("10000")
 
 
 class FakeGateway:
-    def __init__(self, store: DataStore):
+    def __init__(self, store: DataStore, risk_score: float = 10):
         self._store = store
         self.decisions: dict[int, list[ApprovalRequest]] = {}
-        self.sent: list[ApprovalRequest | ExecuteCheckRequest] = []
+        self.sent: list[ApprovalRequest | ExecuteCheckRequest | AuthorizeRequest] = []
+        self.events: list[dict] = []
+        self.risk_score = risk_score
+        self.request_ids: set[str] = set()
+
+    def authorize(self, req: AuthorizeRequest) -> GatewayDecision:
+        self.sent.append(req)
+        if req.request_id in self.request_ids:
+            return GatewayDecision(decision=Decision.BLOCK, reasons=["request_id was already used"])
+        self.request_ids.add(req.request_id)
+        if req.role not in CREATOR_ROLES:
+            return GatewayDecision(decision=Decision.BLOCK,
+                                   reasons=[f"role '{req.role.value}' may not call {req.action.tool.value}"])
+        params = CreatePaymentParams.model_validate(req.action.params)
+        required = self._required(params.amount, params.currency)
+        reasons = ["amount above dual-approval threshold"] if required == 2 else ["all payment requests need approval"]
+        if self.risk_score >= 70:
+            reasons.append(f"high risk score {self.risk_score:g}: held for review")
+        return GatewayDecision(decision=Decision.PENDING_APPROVAL, reasons=reasons, risk_score=self.risk_score,
+                               required_approvers=required, checks_passed=["role_allowlist", "param_validation"])
+
+    def record_event(self, company_id, user_id, action, result, parameters) -> None:
+        self.events.append({"id": len(self.events) + 1, "company_id": company_id, "user_id": user_id,
+                            "action": action, "result": result, "parameters": parameters, "decision": None,
+                            "timestamp": "2026-12-01T00:00:00Z"})
+
+    def audit_entries(self, company_id, limit) -> dict:
+        mine = [e for e in self.events if e["company_id"] == company_id]
+        return {"company_id": company_id, "total": len(mine), "chain_ok": True, "first_broken_id": None,
+                "head_hash": None, "entries": list(reversed(mine))[:limit]}
 
     def _payment(self, payment_request_id: int):
         record = self._store.payment_request_by_id(payment_request_id)
@@ -91,6 +126,15 @@ class DownGateway:
         raise GatewayUnavailable("ConnectTimeout")
 
     def execute_check(self, req):
+        raise GatewayUnavailable("ConnectTimeout")
+
+    def authorize(self, req):
+        return GatewayDecision(decision=Decision.BLOCK, reasons=["gateway unavailable: ConnectTimeout"])
+
+    def record_event(self, *args):
+        raise GatewayUnavailable("ConnectTimeout")
+
+    def audit_entries(self, *args):
         raise GatewayUnavailable("ConnectTimeout")
 
 

@@ -1,4 +1,4 @@
 import type { FeatureRoute } from "../../app/types";
 import { ReportsPage } from "./ReportsPage";
 
-export const routes: FeatureRoute[] = [{ path: "/reports", label: { ar: "التقارير", en: "Reports" }, element: <ReportsPage /> }];
+export const routes: FeatureRoute[] = [{ path: "/reports", label: { ar: "التقارير", en: "Reports" }, order: 6, section: "work", element: <ReportsPage /> }];

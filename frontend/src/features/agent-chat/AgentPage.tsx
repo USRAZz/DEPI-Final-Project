@@ -1,10 +1,13 @@
 // Owner: Yossra
 import { useState, type FormEvent } from 'react'
-import { getCurrentUser } from '../../api/client'
+import { Link } from 'react-router-dom'
+import { proposePayment } from '../../api/client'
+import type { ProposalOut } from '../../api/types'
+import { useAuth } from '../../app/auth'
 import { formatMoney, useLanguage, useT } from '../../app/i18n'
-import { Badge, Card, Ltr, PageHeader, RiskBadge } from '../../shared/ui'
-import { useAsync } from '../../shared/useAsync'
-import { answerWithoutAlertBlock, sendChat, type ChatResponse, type ChatTurn, type InvoiceAlert } from './chatApi'
+import { Badge, Card, ErrorBanner, Ltr, Notice, PageHeader, RiskBadge } from '../../shared/ui'
+import { useAction } from '../../shared/useAsync'
+import { answerWithoutAlertBlock, sendChat, type ChatResponse, type ChatTurn, type InvoiceAlert, type ProposedAction } from './chatApi'
 import ar from './locales/ar.json'
 import en from './locales/en.json'
 
@@ -33,6 +36,45 @@ function AlertCard({ alert }: { alert: InvoiceAlert }) {
   )
 }
 
+/** "Send for approval": the proposal goes to POST /payments/propose; the gateway decides (PDF item 2). */
+function Proposal({ action }: { action: ProposedAction }) {
+  const t = useT(messages)
+  const { lang } = useLanguage()
+  const auth = useAuth()
+  const [result, setResult] = useState<ProposalOut | null>(null)
+  const send = useAction(async () => {
+    const res = await proposePayment(action.params, action.rationale)
+    setResult(res)
+    return res
+  })
+  const canSend = auth.can('admin', 'accountant')
+  const pr = result?.payment_request
+  return (
+    <Card title={t('proposal.title')} tone="accent">
+      <p>
+        {t('proposal.text', { invoice: action.params.invoice_id })}{' '}
+        <strong>{formatMoney(Number(action.params.amount), lang, action.params.currency)}</strong>
+      </p>
+      <p className="muted small">{t('proposal.needsApproval')}</p>
+      {pr ? (
+        <Notice>
+          {t('proposal.sent')}{' '}
+          <Link className="link" to={`/payments/${pr.request.id}`}>
+            <Ltr>PR-{String(pr.request.id).padStart(4, '0')}</Ltr>
+          </Link>
+        </Notice>
+      ) : canSend ? (
+        <button type="button" className="btn btn--primary" onClick={() => void send.call()} disabled={send.busy}>
+          {send.busy ? t('proposal.sending') : t('proposal.send')}
+        </button>
+      ) : (
+        <p className="muted small">{t('proposal.roleCannot')}</p>
+      )}
+      <ErrorBanner error={send.error} onClose={send.clearError} />
+    </Card>
+  )
+}
+
 function Reply({ response }: { response: ChatResponse }) {
   const t = useT(messages)
   const { lang } = useLanguage()
@@ -47,13 +89,7 @@ function Reply({ response }: { response: ChatResponse }) {
         </Card>
       )}
       {response.proposed_actions.map((p) => (
-        <Card key={p.params.invoice_id} title={t('proposal.title')} tone="accent">
-          <p>
-            {t('proposal.text', { invoice: p.params.invoice_id })}{' '}
-            <strong>{formatMoney(Number(p.params.amount), lang, p.params.currency)}</strong>
-          </p>
-          <p className="muted small">{t('proposal.needsApproval')}</p>
-        </Card>
+        <Proposal key={p.params.invoice_id} action={p} />
       ))}
       {response.sources.length > 0 && (
         <p className="muted small">
@@ -66,7 +102,7 @@ function Reply({ response }: { response: ChatResponse }) {
 
 export function AgentPage() {
   const t = useT(messages)
-  const user = useAsync(() => getCurrentUser(), [])
+  const auth = useAuth()
   const [entries, setEntries] = useState<Entry[]>([])
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
@@ -74,7 +110,7 @@ export function AgentPage() {
   async function ask(e: FormEvent) {
     e.preventDefault()
     const question = draft.trim()
-    if (!question || busy || user.status !== 'ready') return
+    if (!question || busy || auth.status !== 'signed-in') return
     const history: ChatTurn[] = entries.flatMap((x) =>
       x.response ? [{ role: 'user' as const, content: x.question }, { role: 'assistant' as const, content: x.response.answer }] : [],
     )
@@ -82,7 +118,7 @@ export function AgentPage() {
     setBusy(true)
     setEntries((list) => [...list, { question, response: null, error: null }])
     try {
-      const response = await sendChat(question, history, { id: user.data.id, role: user.data.role })
+      const response = await sendChat(question, history, { id: auth.user.id, role: auth.user.role })
       setEntries((list) => list.map((x, i) => (i === list.length - 1 ? { ...x, response } : x)))
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err)
@@ -108,7 +144,7 @@ export function AgentPage() {
         <label htmlFor="chat-input" className="visually-hidden">{t('inputLabel')}</label>
         <input id="chat-input" dir="auto" value={draft} onChange={(e) => setDraft(e.target.value)}
                placeholder={t('placeholder')} maxLength={4000} disabled={busy} style={{ flex: 1 }} />
-        <button type="submit" className="btn btn--primary" disabled={busy || !draft.trim() || user.status !== 'ready'}>
+        <button type="submit" className="btn btn--primary" disabled={busy || !draft.trim() || auth.status !== 'signed-in'}>
           {t('send')}
         </button>
       </form>

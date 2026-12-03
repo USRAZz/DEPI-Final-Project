@@ -177,6 +177,39 @@ def test_amount_tokens_are_dropped_from_the_second_reading():
     assert " ".join(w for w in line.split() if not ocr._AMOUNT.fullmatch(w)) == "خدمة صيانة"
 
 
+def test_empty_llm_reply_fails_the_invoice_instead_of_crashing(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from ai_core.llm import LLM
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
+    llm = LLM("openai", "m")
+    out_of_tokens = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=""), finish_reason="length")])
+    monkeypatch.setattr(llm, "_create", lambda kw: out_of_tokens)
+    inv = tmp_path / "inv.txt"
+    inv.write_text("Nile Office invoice A-1 total 114 EGP, paper 100 + tax 14", encoding="utf-8")
+    r = pipeline.process_invoice(inv, llm_extract=llm, llm_categorize=FakeLLM(CATEGORY), seen={})
+    assert r.status == "FAILED" and "ran out of tokens" in r.issues[0]
+
+
+def test_empty_llm_reply_is_asked_again_once(monkeypatch):
+    from types import SimpleNamespace
+
+    from pydantic import BaseModel
+
+    from ai_core.llm import LLM
+
+    class One(BaseModel):
+        a: int
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
+    llm = LLM("openai", "m")
+    def reply(text, why):
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=text), finish_reason=why)])
+
+    replies = [reply("", "length"), reply('{"a": 1}', "stop")]
+    monkeypatch.setattr(llm, "_create", lambda kw: replies.pop(0))
+    assert llm.structured([{"role": "user", "content": "x"}], One).a == 1 and not replies
+
 class FakePaddle:
     """Returns page-pixel boxes; for the 2x header crop it returns them in crop pixels, like PaddleOCR."""
 
@@ -193,3 +226,85 @@ class FakePaddle:
 class _Res:
     def __init__(self, payload):
         self.json = {"res": payload}
+
+
+def test_extractor_prompt_defaults_to_v4_and_can_be_pinned_back(monkeypatch):
+    from ai_core.prompts import load_prompt
+    monkeypatch.delenv("PROMPT_VERSION_EXTRACTOR", raising=False)
+    monkeypatch.delenv("PROMPT_VERSION", raising=False)
+    assert "ONE language only" in load_prompt("extractor", json_schema="{}")
+    load_prompt("categorize", categories="a", json_schema="{}")  # other prompts still default to v1
+    monkeypatch.setenv("PROMPT_VERSION_EXTRACTOR", "v1")
+    assert "banners" not in load_prompt("extractor", json_schema="{}")
+
+
+def test_ocr_failure_has_a_code(tmp_path, monkeypatch):
+    """An unreadable image must say why, so the reviewer sees it (no OCR engine on the host, blank scan)."""
+    inv = tmp_path / "inv.png"
+    Image.new("RGB", (50, 50), "white").save(inv)
+
+    def boom(_path):
+        raise RuntimeError("tesseract is not installed")
+    monkeypatch.setattr(pipeline, "extract_text_and_confidence", boom)
+    assert pipeline.process_invoice(inv, seen={}).issue_codes == ["OCR_FAILED"]
+    monkeypatch.setattr(pipeline, "extract_text_and_confidence", lambda _p: ("  ", None))
+    assert pipeline.process_invoice(inv, seen={}).issue_codes == ["OCR_FAILED"]
+
+
+def test_vision_ocr_falls_back_only_to_vision_models(monkeypatch):
+    """LLM_FALLBACK_PROVIDERS holds text-only models; the image goes only to OCR_FALLBACK_PROVIDERS."""
+    from ai_core import llm as llm_mod
+    for k, v in {"OCR_VISION_ALLOW_UNMASKED": "true", "OCR_PROVIDER": "groq", "OCR_MODEL": "vision-a",
+                 "GROQ_API_KEY": "k", "OPENROUTER_API_KEY": "k", "OPENROUTER_MODEL": "openrouter/free",
+                 "LLM_FALLBACK_PROVIDERS": "groq:text-only", "OCR_FALLBACK_PROVIDERS": "openrouter"}.items():
+        monkeypatch.setenv(k, v)
+    seen = {}
+
+    def fake_chat(self, messages, **kw):
+        seen["chain"] = [(self.provider, self.model)] + [(f.provider, f.model) for f in self.fallbacks]
+        seen["has_image"] = messages[0]["content"][1]["type"] == "image_url"
+        return "INVOICE SF-1001 total 1,425.00"
+    monkeypatch.setattr(llm_mod.LLM, "chat", fake_chat)
+    text, conf = ocr._vision(Image.new("RGB", (40, 40), "white"))
+    assert text.startswith("INVOICE") and conf is None and seen["has_image"]
+    assert seen["chain"] == [("groq", "vision-a"), ("openrouter", "openrouter/free")]
+
+
+def test_vision_ocr_is_refused_unless_allowed(monkeypatch):
+    monkeypatch.delenv("OCR_VISION_ALLOW_UNMASKED", raising=False)
+    with pytest.raises(RuntimeError, match="OCR_VISION_ALLOW_UNMASKED"):
+        ocr._vision(Image.new("RGB", (40, 40), "white"))
+
+
+def test_output_the_provider_rejects_goes_to_the_next_model(monkeypatch):
+    """Groq's 400 json_validate_failed is the model's fault, not the request's: the fallback model answers."""
+    from types import SimpleNamespace
+
+    import httpx
+    from openai import BadRequestError
+
+    from ai_core import llm as llm_mod
+    from ai_core.llm import LLM
+
+    monkeypatch.setenv("GROQ_API_KEY", "k")
+    first, second = LLM("groq", "model-a"), LLM("groq", "model-b")
+    first.fallbacks = [second]
+    rejected = BadRequestError("Error code: 400 - Failed to validate JSON. See 'failed_generation'",
+                               response=httpx.Response(400, request=httpx.Request("POST", "http://x")), body=None)
+
+    def refuse(kw):
+        raise rejected
+
+    def answer(kw):
+        return SimpleNamespace(model="model-b", choices=[SimpleNamespace(
+            message=SimpleNamespace(content='{"a": 1}'), finish_reason="stop")])
+    monkeypatch.setattr(first, "_create", refuse)
+    monkeypatch.setattr(second, "_create", answer)
+    assert first.chat([{"role": "user", "content": "x"}], json_mode=True) == '{"a": 1}'
+    assert llm_mod._quota_until.get(first.quota_key, 0) == 0  # not marked as out of quota
+    first.fallbacks = []
+    try:
+        first.chat([{"role": "user", "content": "x"}])
+        raise AssertionError("expected the 400 without a fallback")
+    except BadRequestError:
+        pass
