@@ -3,6 +3,7 @@ No network and no LLM: the agent's model is a scripted fake; everything else is 
 from datetime import date
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 from securefin_contracts import ChatRequest
 
@@ -11,6 +12,12 @@ from services.agent.app.reports import generate_report
 from services.agent.app.tools import ApiBackend, Context, ToolRegistry
 from services.api.app.main import create_app
 from services.api.app.store import INV_0412, KARIM, OUTSIDER, seeded_store
+
+
+@pytest.fixture(autouse=True)
+def dev_login_on(monkeypatch):
+    """These calls carry no JWT, so the agent falls back to X-User-Id, which the api accepts only with DEV_LOGIN=1."""
+    monkeypatch.setenv("DEV_LOGIN", "1")
 
 
 class FakeGateway:  # the api needs one to start; these tests never approve or pay

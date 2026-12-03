@@ -20,8 +20,8 @@ services:
     image: ${REGISTRY:?set REGISTRY in .env, e.g. ghcr.io/usrazz}/securefin-api:${IMAGE_TAG:?set IMAGE_TAG}
     ports: !override ["127.0.0.1:8000:8000"]
     environment:
-      # services/api/app/deps.py turns the X-User-Id sign-in off only when VERCEL is set (and DEV_LOGIN is not 1).
-      # Anyone who can reach a deployed api could otherwise claim to be any user. Remove when JWT sign-in lands.
+      # VERCEL=1: sign-in refuses to start without a real JWT_SECRET (app/auth.py) and the db uses no pool.
+      # The X-User-Id sign-in is off anyway unless DEV_LOGIN=1, which check_env.py refuses.
       VERCEL: "1"
   agent:
     <<: *deployed

@@ -15,7 +15,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-securefin}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-securefin}
       POSTGRES_DB: ${POSTGRES_DB:-securefin}
-    ports: ["5432:5432"]
+    ports: ["127.0.0.1:5432:5432"]  # this machine only (default password in the example .env)
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
       # -h 127.0.0.1: TCP, so the socket-only server that runs during first-time init does not count as ready

@@ -3,7 +3,11 @@ services:
   frontend:
     image: node:20-alpine
     working_dir: /app
-    command: sh -c "npm install && npm run dev -- --host"
-    volumes: [./:/app]
-    ports: ["5173:5173"]
+    command: sh -c "npm ci && npm run dev -- --host"
+    environment:
+      API_PROXY_TARGET: http://api:8000        # not localhost: inside this container that is the container itself
+    volumes:
+      - ./:/app
+      - /app/node_modules                      # Linux packages stay in the container, not in your Windows folder
+    ports: ["127.0.0.1:5173:5173"]
     depends_on: [api]

@@ -36,9 +36,9 @@ The frontend reaches these under `/api`; the dev proxy removes that prefix. Full
 | Internal | `GET /payments/{id}` (gateway), `GET /v1/invoices/{id}/risk-features` (risk): both need `X-Service-Token: $INTERNAL_SERVICE_TOKEN` | services |
 | Health | `GET /health` | anyone |
 
-Sign-in: `Authorization: Bearer <JWT>` from `/auth/login`. The `X-User-Id: <id>` development login is on whenever
-`VERCEL` is not set (local runs and plain `docker compose up`) unless `DEV_LOGIN=0`; anyone who can reach port 8000
-can then act as any user, so keep it on this machine only. There is no rate limiting on `/auth/login` yet.
+Sign-in: `Authorization: Bearer <JWT>` from `/auth/login`. The `X-User-Id: <id>` development login is off unless
+`DEV_LOGIN=1` is set (the tests and the ASR harness set it); anyone who can reach port 8000 can then act as any user,
+so use it on this machine only. There is no rate limiting on `/auth/login` yet.
 
 Execution re-checks the request's status under a lock (`mark_paid`), so two concurrent executes never both pay (the
 second gets 409), and a payment request's bank account must be verified **and** belong to the request's vendor.

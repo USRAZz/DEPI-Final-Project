@@ -261,6 +261,7 @@ class TestPaymentInfoForGateway:
 class TestDeployment:
     def test_dev_login_is_off_on_vercel_unless_asked_for(self, client, monkeypatch):
         monkeypatch.setenv("VERCEL", "1")
+        monkeypatch.delenv("DEV_LOGIN")
         assert client.get("/me", headers=as_user(KARIM)).status_code == 401
         monkeypatch.setenv("DEV_LOGIN", "1")
         assert client.get("/me", headers=as_user(KARIM)).status_code == 200
@@ -292,3 +293,12 @@ def test_database_store_keeps_line_items_as_rows():
         rows = s.scalars(select(InvoiceLineItemRow).order_by(InvoiceLineItemRow.position)).all()
     assert [(r.position, r.description, r.quantity, r.unit_price) for r in rows] == [
         (1, "A4 paper", Decimal("10"), Decimal("1200.00")), (2, "Delivery", Decimal("1"), Decimal("3400.00"))]
+
+
+@pytest.mark.parametrize("value", [None, "", "0", "true", "yes"])
+def test_dev_login_is_off_unless_exactly_1(client, monkeypatch, value):
+    if value is None:
+        monkeypatch.delenv("DEV_LOGIN")
+    else:
+        monkeypatch.setenv("DEV_LOGIN", value)
+    assert client.get("/me", headers=as_user(KARIM)).status_code == 401

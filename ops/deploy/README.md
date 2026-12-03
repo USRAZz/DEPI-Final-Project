@@ -66,9 +66,9 @@ docker compose -f docker-compose.yml -f ops/deploy/compose.deploy.yaml --profile
 
 ## Known gaps (to fix with their owners)
 
-- **Dev login.** `services/api/app/deps.py` switches the `X-User-Id` sign-in off only when `VERCEL` is set, so
-  `compose.deploy.yaml` sets `VERCEL=1` on the api (this also makes it use no connection pool, which is fine at
-  our size). Karim: replace with an explicit `DEV_LOGIN` default-off, or JWT, then drop that line.
+- **Dev login.** The `X-User-Id` sign-in is off unless `DEV_LOGIN=1` (`services/api/app/deps.py`), and
+  `check_env.py` refuses `DEV_LOGIN=1`. `compose.deploy.yaml` still sets `VERCEL=1` on the api: sign-in then refuses
+  a missing or default `JWT_SECRET`, and the api uses no connection pool (fine at our size).
 - Not tested here: pulling from GHCR and a real deploy (the build machine has no registry access). Tested:
   the compose override renders (`docker compose ... config`), `check_env.py` (tests/test_check_env.py),
   `deploy.sh` syntax, and the workflow with actionlint.
