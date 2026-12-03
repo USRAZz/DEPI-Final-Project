@@ -6,8 +6,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from securefin_contracts import PaymentRequestInfo
 
 _INFO_FIELDS = set(PaymentRequestInfo.model_fields)
-# Facts about the bank account, read from bank_accounts when the gateway asks; never stored on payment_requests.
-ACCOUNT_FACTS = {"bank_account_status", "bank_account_hold_until"}
+# Read from other tables when the gateway asks (bank_accounts, payment_risk); never stored on payment_requests.
+ACCOUNT_FACTS = {"bank_account_status", "bank_account_hold_until", "risk_score"}
 
 
 class PaymentRecord(PaymentRequestInfo):

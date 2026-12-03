@@ -58,6 +58,7 @@ EXECUTOR_ROLES = {Role.ADMIN, Role.ACCOUNTANT}
 
 # For the screens only (how many approvals to expect); the gateway's policy decides.
 DUAL_APPROVAL_LIMIT = Decimal(os.getenv("DUAL_APPROVAL_THRESHOLD_EGP", "10000"))
+RISK_HOLD_SCORE = 70  # policies/defaults.yaml risk.hold_score (the gateway reads the policy itself)
 RISK_HIGH = float(os.getenv("RISK_HIGH_THRESHOLD", "70"))
 RISK_MEDIUM = float(os.getenv("RISK_MEDIUM_THRESHOLD", "30"))
 
@@ -97,7 +98,10 @@ def _approval_state(store: DataStore, request: PaymentRecord) -> ApprovalState:
     if result is not None:
         return ApprovalState(status=result.status, approvals_received=result.approvals_received,
                              approvals_required=result.approvals_required, reasons=result.reasons)
-    expected = 2 if request.amount > DUAL_APPROVAL_LIMIT or request.currency != "EGP" else 1
+    # shown before the first approval; the gateway decides (same rule: amount, currency, and a high or missing risk)
+    risk = store.risk(request.id)
+    high_risk = risk is None or risk.score >= RISK_HOLD_SCORE
+    expected = 2 if request.amount > DUAL_APPROVAL_LIMIT or request.currency != "EGP" or high_risk else 1
     return ApprovalState(status=ApprovalStatus.PENDING_APPROVAL, approvals_received=0, approvals_required=expected)
 
 
@@ -218,9 +222,11 @@ def get_payment_info(request_id: int, store: StoreDep) -> PaymentRequestInfo:
     if request is None:
         raise _not_found("payment request")
     account = store.bank_account(request.bank_account_id, request.company_id)
+    risk = store.risk(request.id)
     return request.info().model_copy(update={
         "bank_account_status": account.status if account else None,
         "bank_account_hold_until": account.hold_until if account else None,
+        "risk_score": risk.score if risk else None,
     })
 
 

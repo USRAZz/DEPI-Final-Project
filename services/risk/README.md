@@ -32,11 +32,12 @@ rule codes that fired:
 
 Points are capped at 100. `RISK_MEDIUM_THRESHOLD` (default 30) and `RISK_HIGH_THRESHOLD` (default 70) determine the returned level. Rule weights and thresholds are provisional demo settings, not approved financial policy. A risk score is advisory: the gateway owns allow/hold/block decisions. Do not send bank account values or other raw sensitive data as rule explanations.
 
-What the score does today: at or above `risk.hold_score` (70, `policies/defaults.yaml`) the gateway adds the reason
-"high risk score … held for review" and stores the score on the payment request. Every payment request waits for
-approval anyway, so a high score does not add an approver or block the payment; the approver sees the score and its
-rule codes. The score is about the invoice (`invoice_id`), not the payment's own amount or currency, and
-`HIGH_VALUE_REVIEW` only fires for EGP invoices.
+What the score does: at or above `risk.hold_score` (70, `policies/defaults.yaml`) the payment needs **two approvers**
+instead of one, and so does a payment the risk service could not score (down or slow: fail closed). The api stores the
+score on the payment request and sends it back to the gateway with every approval and execute-check, so the same rule
+is counted each time; the approver sees the score and its rule codes. The score is about the invoice (`invoice_id`),
+not the payment's own amount; `HIGH_VALUE_REVIEW` only fires for EGP invoices, and any non-EGP payment needs two
+approvers anyway (no exchange rate in the policy).
 
 The feature keys are the shared `RiskFeatures` contract (`contracts/securefin_contracts/risk.py`); the api builds them
 in `services/api/app/risk_features.py`.
