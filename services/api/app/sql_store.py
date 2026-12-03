@@ -364,14 +364,16 @@ class SqlStore:
         return _invoice(self._tenant_one(company_id, select(InvoiceRow).where(
             InvoiceRow.company_id == company_id, InvoiceRow.file_sha256 == file_sha256)))
 
-    def invoice_by_number(self, company_id: int, vendor_id: int, invoice_no: str) -> Invoice | None:
+    def invoice_by_number(self, company_id: int, vendor_id: int, invoice_no: str,
+                          exclude_id: int | None = None) -> Invoice | None:
         # invoice_no lives inside the JSON fields; a company has few enough invoices per vendor to compare here
         with self._tenant(company_id) as s:
             rows = s.scalars(select(InvoiceRow).where(InvoiceRow.company_id == company_id,
                                                       InvoiceRow.vendor_id == vendor_id).order_by(InvoiceRow.id))
             for row in rows:
                 inv = _invoice(row)
-                if inv.fields is not None and same_invoice_no(inv.fields.invoice_no, invoice_no):
+                if inv.id != exclude_id and inv.fields is not None and same_invoice_no(inv.fields.invoice_no,
+                                                                                       invoice_no):
                     return inv
         return None
 

@@ -107,11 +107,14 @@ def _match_vendor(store: DataStore, company_id: int, name: str | None) -> int | 
     wanted = _norm(name)
     if not wanted:
         return None
-    for vendor in store.company_vendors(company_id):
-        have = _norm(vendor.name)
-        if have == wanted or (len(have) >= 4 and have in wanted) or (len(wanted) >= 4 and wanted in have):
-            return vendor.id
-    return None
+    vendors = store.company_vendors(company_id)
+    exact = [v.id for v in vendors if _norm(v.name) == wanted]
+    if exact:
+        return exact[0]
+    partial = [v.id for v in vendors
+               if (len(have := _norm(v.name)) >= 4 and have in wanted) or (len(wanted) >= 4 and wanted in have)]
+    # "Nile" fits both "Nile Trading" and "Nile Supplies": guessing could pay the wrong vendor, so a person picks
+    return partial[0] if len(partial) == 1 else None
 
 
 _CONTENT_TYPES = {".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
@@ -311,17 +314,48 @@ def review_invoice(invoice_id: int, body: ReviewIn, user: FinanceDep, store: Sto
                                 ["vendor, invoice number, date and amount are needed before validating"])
         if body.action == "not_duplicate":
             changes["duplicate_of"] = None
-        elif invoice.duplicate_of and "duplicate_of" not in changes:
-            raise HTTPException(status.HTTP_409_CONFLICT,
-                                ["this invoice looks like a duplicate: confirm it is not, or reject it"])
+        else:
+            # the vendor or the invoice number may have been set or corrected here: check for a duplicate again
+            earlier = store.invoice_by_number(user.company_id, target_vendor, target_fields.invoice_no,
+                                              exclude_id=invoice.id)
+            duplicate_of = invoice.duplicate_of or (earlier.id if earlier else None)
+            if duplicate_of:
+                if not invoice.duplicate_of:
+                    store.update_invoice(invoice.id, duplicate_of=duplicate_of, status=InvoiceStatus.FLAGGED,
+                                         extraction_issues=list(dict.fromkeys(
+                                             [*invoice.extraction_issues, "POSSIBLE_DUPLICATE"])))
+                raise HTTPException(status.HTTP_409_CONFLICT,
+                                    [f"this invoice looks like a duplicate of invoice {duplicate_of}: "
+                                     "confirm it is not, or reject it"])
         changes["status"] = InvoiceStatus.VALIDATED
         # read and confirmed by a person: the "could not be read" notes no longer apply
         cleared = {"UNKNOWN_VENDOR", "LLM_UNAVAILABLE", "EXTRACTOR_UNAVAILABLE", "OCR_FAILED",
                    "EXTRACTION_FAILED"} |({"POSSIBLE_DUPLICATE"} if body.action == "not_duplicate" else set())
         changes["extraction_issues"] = [c for c in invoice.extraction_issues if c not in cleared]
-    updated = store.update_invoice(invoice.id, **{k: (v.model_dump() if isinstance(v, BaseModel) else v)
-                                                  for k, v in changes.items()})
+    # recorded before the change, and required: no review without its audit entry (fail closed)
     record_event(gateway, user, "invoice_review", body.action,
                  {"invoice_id": invoice.id, "action": body.action, "from": invoice.status.value,
-                  "to": updated.status.value})
+                  "to": changes["status"].value, **_review_diff(invoice, changes)}, required=True)
+    updated = store.update_invoice(invoice.id, **{k: (v.model_dump() if isinstance(v, BaseModel) else v)
+                                                  for k, v in changes.items()})
     return _view(store, updated)
+
+
+_AUDITED_FIELDS = ("vendor", "invoice_no", "date", "amount", "currency")
+
+
+def _review_diff(invoice: Invoice, changes: dict) -> dict:
+    """Old and new value of every field a person changed (never the IBAN, which review cannot change anyway)."""
+    diff: dict = {}
+    if "vendor_id" in changes and changes["vendor_id"] != invoice.vendor_id:
+        diff["vendor_id"] = {"old": invoice.vendor_id, "new": changes["vendor_id"]}
+    new = changes.get("fields")
+    if new is not None:
+        old = invoice.fields
+        for name in _AUDITED_FIELDS:
+            before = getattr(old, name, None) if old else None
+            after = getattr(new, name, None)
+            if before != after:
+                diff[name] = {"old": None if before is None else str(before),
+                              "new": None if after is None else str(after)}
+    return {"changed": diff} if diff else {}

@@ -17,6 +17,7 @@ from app.store import (
     AMAL,
     CAIRONET,
     EGPACK,
+    INV_0371,
     INV_0412,
     KARIM,
     MONA,
@@ -668,3 +669,77 @@ def test_hold_until_is_in_the_future_for_a_new_change(client):
                     json={"bank_name": "CIB", "iban": "EG630003000000000000555000111"})
     hold = datetime.fromisoformat(r.json()["proposed"]["hold_until"].replace("Z", "+00:00"))
     assert timedelta(hours=47) < hold - datetime.now(UTC) <= timedelta(hours=48)
+
+
+# ---- review findings (3 Dec): fail closed, duplicates after review, vendor match -----------------------------------
+
+CHECKS_DONE = {"checks": {"calledKnownNumber": True, "voiceConfirmed": True, "bankLetter": True}}
+
+
+class TestReviewFindings:
+    def test_confirm_is_refused_when_the_requester_is_unknown(self, client, store, monkeypatch):
+        monkeypatch.setattr(store, "bank_change_requester", lambda vendor_id: None)
+        r = client.post(f"/vendors/{EGPACK}/bank-change/confirm", headers=as_user(MONA), json=CHECKS_DONE)
+        assert r.status_code == 403 and "unknown" in r.text
+        assert store.bank_account(ACC_EGPACK_NEW, 1).status == BankAccountStatus.ON_HOLD
+
+    @pytest.mark.parametrize(("path", "body"), [
+        (f"/vendors/{EGPACK}/bank-change/confirm", CHECKS_DONE),
+        (f"/vendors/{EGPACK}/bank-change/reject", {"reason": "x"}),
+        (f"/vendors/{NILE}/bank-accounts", {"bank_name": "CIB", "iban": "EG630003000000000000555000111"}),
+    ])
+    def test_bank_changes_need_the_audit_log(self, store, path, body):
+        c = TestClient(create_app(store=store, gateway=DownGateway()))
+        before = [(a.id, a.status) for v in (EGPACK, NILE) for a in store.vendor_accounts(v, 1)]
+        assert c.post(path, headers=as_user(MONA if "change" in path else SARA), json=body).status_code == 503
+        assert [(a.id, a.status) for v in (EGPACK, NILE) for a in store.vendor_accounts(v, 1)] == before
+
+    def test_review_records_old_and_new_values(self, client, extractor, gateway):
+        extractor.answer = extracted(issues=["SUSPICIOUS_INSTRUCTIONS"])
+        inv = upload(client, as_user(SARA)).json()["invoice"]
+        r = client.post(f"/invoices/{inv['id']}/review", headers=as_user(KARIM),
+                        json={"action": "validate", "fields": {"amount": "1850.00"}})
+        assert r.status_code == 200
+        event = gateway.events[-1]
+        assert event["action"] == "invoice_review"
+        assert event["parameters"]["changed"] == {"amount": {"old": "1900.00", "new": "1850.00"}}
+
+    def test_review_is_refused_without_the_audit_log(self, store):
+        c = TestClient(create_app(store=store, gateway=DownGateway()))
+        r = c.post(f"/invoices/{INV_0412}/review", headers=as_user(SARA), json={"action": "reject"})
+        assert r.status_code == 503
+        assert store.invoice(INV_0412, 1).status != InvoiceStatus.REJECTED
+
+    def test_vendor_set_in_review_is_checked_for_a_duplicate(self, client, extractor, store):
+        # read as an unknown vendor, so the upload could not look for a duplicate
+        extractor.answer = extracted(vendor="Unknown Shop", number="INV-2026-0412", amount="15400.00")
+        inv = upload(client, as_user(SARA)).json()["invoice"]
+        assert "UNKNOWN_VENDOR" in inv["extraction_issues"] and inv["duplicate_of"] is None
+        r = client.post(f"/invoices/{inv['id']}/review", headers=as_user(KARIM),
+                        json={"action": "validate", "vendor_id": NILE})
+        assert r.status_code == 409 and "duplicate" in r.text
+        after = store.invoice(inv["id"], 1)
+        assert after.duplicate_of in (INV_0371, INV_0412) and after.status == InvoiceStatus.FLAGGED
+        assert "POSSIBLE_DUPLICATE" in after.extraction_issues
+        # a person can still say it is not a duplicate
+        r = client.post(f"/invoices/{inv['id']}/review", headers=as_user(KARIM),
+                        json={"action": "not_duplicate", "vendor_id": NILE})
+        assert r.status_code == 200 and r.json()["invoice"]["status"] == "VALIDATED"
+
+    def test_an_invoice_is_not_its_own_duplicate(self, client, extractor):
+        extractor.answer = extracted(issues=["SUSPICIOUS_INSTRUCTIONS"], number="NEW-1")
+        inv = upload(client, as_user(SARA)).json()["invoice"]
+        r = client.post(f"/invoices/{inv['id']}/review", headers=as_user(KARIM), json={"action": "validate"})
+        assert r.status_code == 200, r.text
+
+
+@pytest.mark.parametrize(("name", "expected"), [
+    ("Nile Paper", NILE),                 # exact
+    ("NILE PAPER CO.", NILE),             # exact after normalising
+    ("Cairo Net Services", CAIRONET),     # one partial match
+    ("Nile", None),                       # fits "Nile Paper" and "Nile Trading": a person picks
+    ("", None),
+])
+def test_vendor_match_never_guesses(store, name, expected):
+    store.add_vendor(1, "Nile Trading", None)
+    assert invoices_module._match_vendor(store, 1, name) == expected

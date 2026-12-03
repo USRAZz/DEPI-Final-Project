@@ -117,7 +117,8 @@ class DataStore(Protocol):
     def claim_for_invoice(self, company_id: int, invoice_id: int) -> Claim | None: ...
     # -- invoices and payment requests
     def invoice_by_sha(self, company_id: int, file_sha256: str) -> Invoice | None: ...
-    def invoice_by_number(self, company_id: int, vendor_id: int, invoice_no: str) -> Invoice | None: ...
+    def invoice_by_number(self, company_id: int, vendor_id: int, invoice_no: str,
+                          exclude_id: int | None = None) -> Invoice | None: ...
     def add_invoice(self, **fields) -> Invoice: ...  # raises DuplicateRecord for the same file twice
     def save_invoice_file(self, company_id: int, file_sha256: str, content_type: str, content: bytes) -> None: ...
     def has_invoice_file(self, company_id: int, file_sha256: str) -> bool: ...
@@ -347,9 +348,11 @@ class Store:
         return next((i for i in self.invoices.values()
                      if i.company_id == company_id and i.file_sha256 == file_sha256), None)
 
-    def invoice_by_number(self, company_id: int, vendor_id: int, invoice_no: str) -> Invoice | None:
+    def invoice_by_number(self, company_id: int, vendor_id: int, invoice_no: str,
+                          exclude_id: int | None = None) -> Invoice | None:
         return next((i for i in sorted(self.invoices.values(), key=lambda i: i.id)
                      if i.company_id == company_id and i.vendor_id == vendor_id and i.fields is not None
+                     and i.id != exclude_id
                      and same_invoice_no(i.fields.invoice_no, invoice_no)), None)
 
     def save_invoice_file(self, company_id: int, file_sha256: str, content_type: str, content: bytes) -> None:
