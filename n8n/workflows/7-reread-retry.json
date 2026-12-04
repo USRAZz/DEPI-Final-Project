@@ -1,0 +1,440 @@
+{
+  "id": "sfRereadRetry001",
+  "name": "7 Invoice re-read retry",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "id": "x1",
+      "name": "Every 15 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "path": "securefin-test-retry",
+        "formTitle": "Test 7: invoice re-read retry",
+        "formDescription": "Invoices uploaded while the reader was down wait in Needs review. Pick what the retry finds; nothing is called or sent.",
+        "formFields": {
+          "values": [
+            {
+              "fieldName": "scenario",
+              "fieldLabel": "What should the retry find?",
+              "fieldType": "dropdown",
+              "requiredField": true,
+              "defaultValue": "back_up = the reader is back, 3 invoices read",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "back_up = the reader is back, 3 invoices read"
+                  },
+                  {
+                    "option": "still_down = the reader is still down"
+                  },
+                  {
+                    "option": "nothing = no invoice is waiting"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "responseMode": "responseNode",
+        "options": {
+          "buttonLabel": "Run",
+          "customCss": "#submitted-content { white-space: pre-line; text-align: start; }"
+        }
+      },
+      "id": "x2",
+      "name": "Test form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        200
+      ],
+      "webhookId": "securefin-test-retry"
+    },
+    {
+      "parameters": {
+        "jsCode": "const env = (k) => { try { return String($env[k] ?? ''); } catch (e) { return ''; } };  // '' when unset or blocked\n// N8N_OPS_URL = http://api:8000/v1/ops (empty = standalone: nothing to read, the run ends here).\n// The test form never calls the api: it builds the answer the api would give and shows the message on screen.\nconst test = $('Test form').isExecuted;\nconst ops_url = env('N8N_OPS_URL').replace(/\\/+$/, '');\nif (!test && !ops_url) return [];\nreturn [{ json: { test, connected: !test, ops_url } }];"
+      },
+      "id": "x3",
+      "name": "Settings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.connected }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "x4",
+      "name": "Connected?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        440,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.ops_url + '/retry-extraction' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Service-Token",
+              "value": "={{ $env.N8N_OPS_TOKEN }}"
+            },
+            {
+              "name": "X-Company-Id",
+              "value": "={{ $env.N8N_COMPANY_ID || '1' }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 200000
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "limit",
+              "value": "10"
+            }
+          ]
+        }
+      },
+      "id": "x5",
+      "name": "Read again",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "const env = (k) => { try { return String($env[k] ?? ''); } catch (e) { return ''; } };  // '' when unset or blocked\nconst html = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst base = (env('APP_BASE_URL') || 'http://localhost:5173').replace(/\\/+$/, '');\n// The api reads the files again with the same checks as an upload; n8n only starts it and reports.\n// Still down: no message here (the health watch, workflow 4, already alerts on a down reader).\nconst test = $('Settings').first().json.test;\nlet r;\nif (test) {\n  const scenario = String($('Test form').first().json['What should the retry find?']).split(' ')[0];\n  r = scenario === 'back_up' ? { waiting: 3, reread: [{ invoice_id: 731, status: 'VALIDATED' }, { invoice_id: 732, status: 'VALIDATED' }, { invoice_id: 733, status: 'FLAGGED' }], extractor_down: false, left: 0 }\n    : scenario === 'still_down' ? { waiting: 3, reread: [], extractor_down: true, left: 3 }\n    : { waiting: 0, reread: [], extractor_down: false, left: 0 };\n} else {\n  r = $input.first().json;\n}\nconst done = Array.isArray(r.reread) ? r.reread : [];\nif (!done.length) {\n  if (!test) return [];\n  const why = r.extractor_down ? `the reader is still down; ${r.left} invoice(s) wait for the next try (every 15 min)` : 'no invoice is waiting for the reader';\n  return [{ json: { test, plain: `TEST (simulated, nothing was called or sent)\\n\\nNo message: ${why}.` } }];\n}\nconst by = {};\nfor (const d of done) by[d.status] = (by[d.status] ?? 0) + 1;\nconst lines = [\n  'تمت قراءة فواتير كانت في انتظار القارئ', 'Invoices read again after the reader came back', '',\n  ...Object.entries(by).map(([k, v]) => `${k}: ${v}`),\n  `Invoices / الفواتير: ${done.slice(0, 10).map((d) => '#' + d.invoice_id).join(', ')}`,\n  ...(r.left ? [`Still waiting / في الانتظار: ${r.left}`] : []),\n  '', 'A person still checks each one before any payment / لازم مراجعة بشرية قبل أي دفع',\n  `Open in SecureFin / افتح في التطبيق: ${base}/invoices`,\n];\nconst plain = (test ? 'TEST (simulated, nothing was called or sent)\\n\\n' : '') + lines.join('\\n');\nreturn [{ json: { test, subject: `SecureFin: ${done.length} invoice(s) read again`, plain, text: html(plain) } }];"
+      },
+      "id": "x6",
+      "name": "Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.test }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "x7",
+      "name": "Started from test form?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { formSubmittedText: $json.plain } }}",
+        "options": {}
+      },
+      "id": "x8",
+      "name": "Show result on screen",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML",
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "x9",
+      "name": "Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1320,
+        200
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "sfTelegramAlerts01",
+          "name": "SecureFin alerts bot (Telegram)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $env.ALERT_EMAIL_FROM }}",
+        "toEmail": "={{ $env.ALERT_EMAIL_TO }}",
+        "subject": "={{ $('Report').item.json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $('Report').item.json.plain }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "x10",
+      "name": "Email fallback",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1540,
+        300
+      ],
+      "credentials": {
+        "smtp": {
+          "id": "sfAlertsSmtp00001",
+          "name": "SecureFin alerts (SMTP)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "securefin/run/retry",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "x11",
+      "name": "Run now",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        -200
+      ],
+      "webhookId": "securefin-run-retry",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "sfIntegrityRunTok1",
+          "name": "Integrity run token (header)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { started: true } }}",
+        "options": {}
+      },
+      "id": "x11b",
+      "name": "Answer: started",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        220,
+        -200
+      ]
+    }
+  ],
+  "connections": {
+    "Every 15 minutes": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now": {
+      "main": [
+        [
+          {
+            "node": "Answer: started",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Answer: started": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Test form": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Connected?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Connected?": {
+      "main": [
+        [
+          {
+            "node": "Read again",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read again": {
+      "main": [
+        [
+          {
+            "node": "Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Report": {
+      "main": [
+        [
+          {
+            "node": "Started from test form?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Started from test form?": {
+      "main": [
+        [
+          {
+            "node": "Show result on screen",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Email fallback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "sfErrorAlerts0001"
+  },
+  "active": false
+}

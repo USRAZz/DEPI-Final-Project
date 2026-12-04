@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from securefin_contracts import BankAccountStatus, InvoiceStatus, Money, Vendor
 from securefin_contracts.common import _normalize_eg_iban
 
+from . import notify
 from .deps import ApproverDep, FinanceDep, GatewayDep, StoreDep, UserDep
 from .routes import _account_view, bank_change_view, record_event
 from .schemas import BankChangeView, VendorView
@@ -85,8 +86,10 @@ def create_vendor(body: VendorIn, user: FinanceDep, store: StoreDep, gateway: Ga
     vendor = store.add_vendor(user.company_id, body.name, body.tax_id)
     if iban:
         # even the first account waits out the hold and needs a second person
-        store.add_bank_account(user.company_id, vendor.id, body.bank_name, iban, user.id,
-                               datetime.now(UTC) + timedelta(hours=hold_hours()))
+        hold_until = datetime.now(UTC) + timedelta(hours=hold_hours())
+        store.add_bank_account(user.company_id, vendor.id, body.bank_name, iban, user.id, hold_until)
+        notify.send("bank_change_pending", user.company_id, vendor_id=vendor.id, reasons=["NEW_BANK_ACCOUNT_ON_HOLD"],
+                    expires_at=hold_until)
     record_event(gateway, user, "vendor_create", "created", {"vendor_id": vendor.id, "with_account": bool(iban)})
     return _vendor_view(store, vendor)
 
@@ -113,11 +116,13 @@ def request_bank_change(vendor_id: int, body: BankAccountIn, user: FinanceDep, s
     # audit first and required: a bank change that cannot be recorded does not happen (fail closed)
     record_event(gateway, user, "bank_change_request", "on_hold",
                  {"vendor_id": vendor_id, "iban_last4": iban[-4:], "hold_hours": hold_hours()}, required=True)
+    hold_until = datetime.now(UTC) + timedelta(hours=hold_hours())
     try:
-        store.add_bank_account(user.company_id, vendor_id, body.bank_name, iban, user.id,
-                               datetime.now(UTC) + timedelta(hours=hold_hours()))
+        store.add_bank_account(user.company_id, vendor_id, body.bank_name, iban, user.id, hold_until)
     except DuplicateRecord:  # a request made at the same moment won (database index, migration 0006)
         raise HTTPException(status.HTTP_409_CONFLICT, ["a bank change for this vendor is already waiting"]) from None
+    notify.send("bank_change_pending", user.company_id, vendor_id=vendor_id, reasons=["NEW_BANK_ACCOUNT_ON_HOLD"],
+                expires_at=hold_until)
     return bank_change_view(store, vendor_id, user.company_id)
 
 

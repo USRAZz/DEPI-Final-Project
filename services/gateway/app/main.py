@@ -283,8 +283,9 @@ def audit_verify(req: AuditVerifyRequest, x_service_token: str | None = Header(d
 
 # ---- audit log for the api: events the gateway did not decide itself, and the screens' read ----------------------
 
-API_EVENTS = {"payments_export", "invoice_upload", "invoice_review", "bank_change_request", "bank_change_confirm",
-              "bank_change_reject", "vendor_create", "user_invite", "user_update", "payment_proposal"}
+API_EVENTS = {"payments_export", "invoice_upload", "invoice_reread", "invoice_review", "bank_change_request",
+              "bank_change_confirm", "bank_change_reject", "vendor_create", "user_invite", "user_update",
+              "payment_proposal"}
 
 
 class ApiAuditEvent(BaseModel):

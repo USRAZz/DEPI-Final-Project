@@ -11,6 +11,7 @@ from .billing import router as billing_router
 from .eta import router as eta_router
 from .gateway import Gateway, build_gateway
 from .invoices import router as invoices_router
+from .ops import router as ops_router
 from .reimbursements import router as reimbursements_router
 from .risk_features import internal_router
 from .routes import router
@@ -50,6 +51,7 @@ def create_app(store: DataStore | None = None, gateway: Gateway | None = None) -
     app.include_router(admin_router)
     app.include_router(assistant_router)
     app.include_router(internal_router)
+    app.include_router(ops_router)
     return app
 
 

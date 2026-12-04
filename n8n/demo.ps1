@@ -15,8 +15,8 @@ docker rm -f $name *> $null
 if ($Stop) { Write-Host "Demo removed."; exit 0 }
 
 # Import the workflow files, publish them, then start n8n. Everything inside the container is deleted on -Stop.
-$boot = 'n8n import:workflow --separate --input=/workflows && for w in sfErrorAlerts0001 sfInvoiceIntake001 sfDecisionNotify01 sfIntegrityRun001 sfHealthWatch0001; do n8n publish:workflow --id=$w; done; exec n8n start'
-docker run -d --name $name -p "127.0.0.1:${Port}:5678" -e "WEBHOOK_URL=$base/" -e "GENERIC_TIMEZONE=Africa/Cairo" `
+$boot = 'n8n import:workflow --separate --input=/workflows && for w in sfErrorAlerts0001 sfInvoiceIntake001 sfDecisionNotify01 sfIntegrityRun001 sfHealthWatch0001 sfWorkRemind0001 sfDailyDigest001 sfRereadRetry001; do n8n publish:workflow --id=$w; done; exec n8n start'
+docker run -d --name $name -p "127.0.0.1:${Port}:5678" -e "WEBHOOK_URL=$base/" -e "GENERIC_TIMEZONE=Africa/Cairo" -e "N8N_BLOCK_ENV_ACCESS_IN_NODE=false" `
     -v "${workflows}:/workflows:ro" --entrypoint sh n8nio/n8n:2.46.7 -c $boot | Out-Null
 if ($LASTEXITCODE -ne 0) { Write-Host "Could not start the container (is port $Port already in use? try -Port 5681)." -ForegroundColor Red; exit 1 }
 
@@ -35,6 +35,9 @@ Write-Host "  1 Invoice intake         $base/form/securefin-test-intake      (up
 Write-Host "  2 Decision notification  $base/form/securefin-test-notify"
 Write-Host "  3 Integrity run          $base/form/securefin-test-integrity"
 Write-Host "  4 Health watch           $base/form/securefin-test-health"
+Write-Host "  5 Work reminders         $base/form/securefin-test-reminders"
+Write-Host "  6 Daily digest           $base/form/securefin-test-digest"
+Write-Host "  7 Re-read retry          $base/form/securefin-test-retry"
 Write-Host ""
 Write-Host "To see the workflow diagrams: $base  (it asks you to create a local owner account first)"
 Write-Host "To remove the demo:          powershell -ExecutionPolicy Bypass -File n8n\demo.ps1 -Stop"

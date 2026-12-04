@@ -1,0 +1,434 @@
+{
+  "id": "sfDailyDigest001",
+  "name": "6 Daily operations digest",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "30 8 * * 0-4"
+            }
+          ]
+        }
+      },
+      "id": "d1",
+      "name": "Every working day 08:30",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "path": "securefin-test-digest",
+        "formTitle": "Test 6: daily operations digest",
+        "formDescription": "Builds the morning summary from a simulated sample. Nothing is called and nothing is sent.",
+        "formFields": {
+          "values": [
+            {
+              "fieldName": "sample",
+              "fieldLabel": "Data",
+              "fieldType": "dropdown",
+              "requiredField": true,
+              "defaultValue": "simulated sample",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "simulated sample"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "responseMode": "responseNode",
+        "options": {
+          "buttonLabel": "Run",
+          "customCss": "#submitted-content { white-space: pre-line; text-align: start; }"
+        }
+      },
+      "id": "d2",
+      "name": "Test form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        200
+      ],
+      "webhookId": "securefin-test-digest"
+    },
+    {
+      "parameters": {
+        "jsCode": "const env = (k) => { try { return String($env[k] ?? ''); } catch (e) { return ''; } };  // '' when unset or blocked\n// N8N_OPS_URL = http://api:8000/v1/ops (empty = standalone: nothing to read, the run ends here).\n// The test form never calls the api: it builds the answer the api would give and shows the message on screen.\nconst test = $('Test form').isExecuted;\nconst ops_url = env('N8N_OPS_URL').replace(/\\/+$/, '');\nif (!test && !ops_url) return [];\nreturn [{ json: { test, connected: !test, ops_url } }];"
+      },
+      "id": "d3",
+      "name": "Settings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.connected }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "d4",
+      "name": "Connected?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        440,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.ops_url + '/summary' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Service-Token",
+              "value": "={{ $env.N8N_OPS_TOKEN }}"
+            },
+            {
+              "name": "X-Company-Id",
+              "value": "={{ $env.N8N_COMPANY_ID || '1' }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "sla_hours",
+              "value": "={{ $env.N8N_APPROVAL_SLA_HOURS || '4' }}"
+            }
+          ]
+        }
+      },
+      "id": "d5",
+      "name": "Read summary",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "const env = (k) => { try { return String($env[k] ?? ''); } catch (e) { return ''; } };  // '' when unset or blocked\nconst html = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst base = (env('APP_BASE_URL') || 'http://localhost:5173').replace(/\\/+$/, '');\n// The morning picture for the finance team: counts and links only, no amounts or names.\nconst test = $('Settings').first().json.test;\nconst s = test ? {\n  approvals: { waiting: 4, oldest_hours: 6, over_sla: 2, sla_hours: 4 },\n  invoices: { needs_review: 2, flagged: 12, ready_for_payment_request: 9, extractor_missed: 0, received_24h: 3, received_by_email_7d: 6 },\n  bank_changes: { on_hold: 1, ready_to_confirm: 1, hold_ends_24h: 0 },\n  payments: { paid_7d: 5 },\n} : $input.first().json;\nconst n = (x) => Math.max(0, Math.floor(Number(x) || 0));\nconst a = s.approvals ?? {}, i = s.invoices ?? {}, b = s.bank_changes ?? {}, p = s.payments ?? {};\nconst today = new Date().toLocaleDateString('en-GB', { timeZone: 'Africa/Cairo', weekday: 'long', day: 'numeric', month: 'long' });\nconst todo = n(a.waiting) + n(i.needs_review) + n(i.flagged) + n(b.ready_to_confirm);\nconst lines = [\n  'ملخص SecureFin اليومي', `SecureFin daily summary: ${today}`, '',\n  `Approvals waiting / موافقات في الانتظار: ${n(a.waiting)}` + (n(a.over_sla) ? ` (${n(a.over_sla)} over ${a.sla_hours} h, oldest ${a.oldest_hours} h)` : ''),\n  `Invoices to review / فواتير للمراجعة: ${n(i.needs_review)}`,\n  `Invoices flagged / فواتير عليها ملاحظات: ${n(i.flagged)}`,\n  `Ready for a payment request / جاهزة لطلب دفع: ${n(i.ready_for_payment_request)}`,\n  `Bank-detail changes on hold / تغييرات بنكية في الانتظار: ${n(b.on_hold)}` + (n(b.ready_to_confirm) ? ` (${n(b.ready_to_confirm)} ready to confirm)` : ''),\n  `New invoices (24 h) / فواتير جديدة: ${n(i.received_24h)}, by e-mail this week: ${n(i.received_by_email_7d)}`,\n  `Paid this week / مدفوعة هذا الأسبوع: ${n(p.paid_7d)}`,\n  ...(n(i.extractor_missed) ? [`Waiting for the reader / في انتظار القارئ: ${n(i.extractor_missed)} (retried automatically)`] : []),\n  '', todo ? `Open in SecureFin / افتح في التطبيق: ${base}/` : 'Nothing waiting for anyone today / لا يوجد شيء في الانتظار',\n];\nconst plain = (test ? 'TEST (simulated sample, nothing was called or sent)\\n\\n' : '') + lines.join('\\n');\nreturn [{ json: { test, subject: `SecureFin daily summary: ${todo} item(s) waiting`, plain, text: html(plain) } }];"
+      },
+      "id": "d6",
+      "name": "Digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.test }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "d7",
+      "name": "Started from test form?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { formSubmittedText: $json.plain } }}",
+        "options": {}
+      },
+      "id": "d8",
+      "name": "Show result on screen",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML",
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "d9",
+      "name": "Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1320,
+        200
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "sfTelegramAlerts01",
+          "name": "SecureFin alerts bot (Telegram)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $env.ALERT_EMAIL_FROM }}",
+        "toEmail": "={{ $env.ALERT_EMAIL_TO }}",
+        "subject": "={{ $('Digest').item.json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $('Digest').item.json.plain }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "d10",
+      "name": "Email fallback",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1540,
+        300
+      ],
+      "credentials": {
+        "smtp": {
+          "id": "sfAlertsSmtp00001",
+          "name": "SecureFin alerts (SMTP)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "securefin/run/digest",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "d11",
+      "name": "Run now",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        -200
+      ],
+      "webhookId": "securefin-run-digest",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "sfIntegrityRunTok1",
+          "name": "Integrity run token (header)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { started: true } }}",
+        "options": {}
+      },
+      "id": "d11b",
+      "name": "Answer: started",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        220,
+        -200
+      ]
+    }
+  ],
+  "connections": {
+    "Every working day 08:30": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now": {
+      "main": [
+        [
+          {
+            "node": "Answer: started",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Answer: started": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Test form": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Connected?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Connected?": {
+      "main": [
+        [
+          {
+            "node": "Read summary",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read summary": {
+      "main": [
+        [
+          {
+            "node": "Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Digest": {
+      "main": [
+        [
+          {
+            "node": "Started from test form?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Started from test form?": {
+      "main": [
+        [
+          {
+            "node": "Show result on screen",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Email fallback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "sfErrorAlerts0001"
+  },
+  "active": false
+}

@@ -123,7 +123,7 @@
       "type": "n8n-nodes-base.crypto",
       "typeVersion": 1,
       "position": [
-        440,
+        660,
         0
       ]
     },
@@ -136,7 +136,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        660,
+        880,
         0
       ]
     },
@@ -166,7 +166,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
       "position": [
-        880,
+        1100,
         0
       ]
     },
@@ -183,7 +183,7 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        1100,
+        1320,
         -80
       ]
     },
@@ -200,7 +200,7 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        1100,
+        1320,
         120
       ]
     },
@@ -219,20 +219,20 @@
       "type": "n8n-nodes-base.removeDuplicates",
       "typeVersion": 2,
       "position": [
-        1320,
+        1540,
         -80
       ]
     },
     {
       "parameters": {
-        "jsCode": "const env = (k) => { try { return String($env[k] ?? ''); } catch (e) { return ''; } };  // '' when unset or blocked\n// Only ids, the event type and reason codes leave the system: no amounts, vendor names or bank details.\n// The link is built here from APP_BASE_URL, never taken from the payload. There is no approve button:\n// approvals happen in the app, through the gateway.\nconst TEXT = {\n  hold: ['Payment on hold', 'دفعة موقوفة للمراجعة'],\n  block: ['Payment blocked', 'تم حظر الدفعة'],\n  needs_second_approval: ['Second approval needed', 'مطلوب موافقة ثانية'],\n  bank_change_pending: ['Vendor bank details changed: waiting period started', 'تغيير بيانات بنك المورد: بدأت فترة الانتظار'],\n};\nconst clean = (s) => String(s).replace(/[\\u0000-\\u001f]/g, ' ').slice(0, 120);\nconst html = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst e = $input.first().json.event;\nconst base = (env('APP_BASE_URL') || 'http://localhost:3000').replace(/\\/+$/, '');\nconst vendor = e.event_type === 'bank_change_pending';\nconst link = vendor ? `${base}/vendors/${e.vendor_id}` : `${base}/payments/${e.payment_request_id}`;\nconst ref = vendor ? `Vendor #${e.vendor_id}` : `Payment request #${e.payment_request_id}`;\nconst reasons = (Array.isArray(e.reasons) ? e.reasons : []).slice(0, 3).map(clean);\nconst [en, ar] = TEXT[e.event_type];\nconst lines = [\n  `${ar}`, `${en}`, '', ref,\n  ...(reasons.length ? ['Top reasons / أهم الأسباب:', ...reasons.map((r, i) => `${i + 1}. ${r}`)] : []),\n  ...(e.expires_at ? [`Until / حتى: ${clean(e.expires_at)}`] : []),\n  '', `Open in SecureFin / افتح في التطبيق: ${link}`,\n];\nconst plain = lines.join('\\n');  // email text; Telegram gets the same lines HTML-escaped\nreturn [{ json: { event_id: e.event_id, subject: `SecureFin: ${en} (${ref})`, plain, text: html(plain) } }];"
+        "jsCode": "const env = (k) => { try { return String($env[k] ?? ''); } catch (e) { return ''; } };  // '' when unset or blocked\n// Only ids, the event type and reason codes leave the system: no amounts, vendor names or bank details.\n// The link is built here from APP_BASE_URL, never taken from the payload. There is no approve button:\n// approvals happen in the app, through the gateway.\nconst TEXT = {\n  hold: ['Payment on hold', 'دفعة موقوفة للمراجعة'],\n  block: ['Payment blocked', 'تم حظر الدفعة'],\n  needs_second_approval: ['Second approval needed', 'مطلوب موافقة ثانية'],\n  bank_change_pending: ['Vendor bank details changed: waiting period started', 'تغيير بيانات بنك المورد: بدأت فترة الانتظار'],\n};\nconst clean = (s) => String(s).replace(/[\\u0000-\\u001f]/g, ' ').slice(0, 120);\nconst html = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst e = $input.first().json.event;\nconst base = (env('APP_BASE_URL') || 'http://localhost:5173').replace(/\\/+$/, '');\nconst vendor = e.event_type === 'bank_change_pending';\nconst link = vendor ? `${base}/vendors/${e.vendor_id}/bank-change` : `${base}/payments/${e.payment_request_id}`;\nconst ref = vendor ? `Vendor #${e.vendor_id}` : `Payment request #${e.payment_request_id}`;\nconst reasons = (Array.isArray(e.reasons) ? e.reasons : []).slice(0, 3).map(clean);\nconst [en, ar] = TEXT[e.event_type];\nconst lines = [\n  `${ar}`, `${en}`, '', ref,\n  ...(reasons.length ? ['Top reasons / أهم الأسباب:', ...reasons.map((r, i) => `${i + 1}. ${r}`)] : []),\n  ...(e.expires_at ? [`Until / حتى: ${clean(e.expires_at)}`] : []),\n  '', `Open in SecureFin / افتح في التطبيق: ${link}`,\n];\nconst plain = lines.join('\\n');  // email text; Telegram gets the same lines HTML-escaped\nreturn [{ json: { event_id: e.event_id, subject: `SecureFin: ${en} (${ref})`, plain, text: html(plain) } }];"
       },
       "id": "b9",
       "name": "Build message",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1540,
+        1760,
         -80
       ]
     },
@@ -262,7 +262,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
       "position": [
-        1760,
+        1980,
         -80
       ]
     },
@@ -277,7 +277,7 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        1980,
+        2200,
         -180
       ]
     },
@@ -296,7 +296,7 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        1980,
+        2200,
         20
       ],
       "credentials": {
@@ -326,7 +326,7 @@
       "type": "n8n-nodes-base.emailSend",
       "typeVersion": 2.1,
       "position": [
-        2200,
+        2420,
         120
       ],
       "credentials": {
@@ -335,6 +335,48 @@
           "name": "SecureFin alerts (SMTP)"
         }
       }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c-secret",
+              "leftValue": "={{ $json.secret_set }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "c-fresh",
+              "leftValue": "={{ $json.fresh }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "3f0c2b8e-5d1a-4c6e-9b7f-2a6d1e0c9f41",
+      "name": "Secret set and fresh?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "notes": "Checked before the HMAC step: without a secret the Crypto node would throw (HTTP 500). Fails closed with 401."
     }
   ],
   "connections": {
@@ -353,7 +395,7 @@
       "main": [
         [
           {
-            "node": "Expected HMAC",
+            "node": "Secret set and fresh?",
             "type": "main",
             "index": 0
           }
@@ -479,6 +521,24 @@
         [
           {
             "node": "Build message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Secret set and fresh?": {
+      "main": [
+        [
+          {
+            "node": "Expected HMAC",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reject",
             "type": "main",
             "index": 0
           }

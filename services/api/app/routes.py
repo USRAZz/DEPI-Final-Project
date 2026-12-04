@@ -30,6 +30,7 @@ from securefin_contracts import (
 )
 from securefin_contracts.actions import CreatePaymentParams
 
+from . import notify
 from .deps import FinanceDep, GatewayDep, StoreDep, UserDep
 from .gateway import ApprovalRefused, GatewayUnavailable
 from .models import PaymentRecord
@@ -303,6 +304,10 @@ def propose_payment(action: ProposedAction, user: UserDep, store: StoreDep, gate
     if decision.risk_score is not None:
         store.set_risk(record.id, _risk_from_score(decision.risk_score))
     store.update_invoice(invoice.id, status=InvoiceStatus.PENDING_APPROVAL)
+    if decision.required_approvers >= 2:
+        risk = store.risk(record.id)
+        notify.send("hold", user.company_id, payment_request_id=record.id,
+                    reasons=notify.hold_codes(decision.reasons, risk.rule_hits if risk else None))
     return ProposalOut(decision=decision, payment_request=_payment_view(record, store))
 
 
@@ -340,6 +345,9 @@ def decide_payment_request(
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, ["gateway unavailable: nothing was approved"]) from None
 
     store.record_approval(user.id, body.approved, result)
+    if result.status == ApprovalStatus.PENDING_APPROVAL and 0 < result.approvals_received < result.approvals_required:
+        notify.send("needs_second_approval", user.company_id, payment_request_id=request.id,
+                    reasons=["ONE_OF_TWO_APPROVALS"])
     # APPROVED keeps PENDING_APPROVAL: execute-check only allows a payment in that status.
     if result.status == ApprovalStatus.REJECTED:
         store.set_request_status(request.id, InvoiceStatus.REJECTED)
@@ -371,6 +379,7 @@ def execute_payment_request(request_id: int, user: UserDep, store: StoreDep, gat
     except GatewayUnavailable:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, ["gateway unavailable: nothing was paid"]) from None
     if not result.allowed:
+        notify.send("block", user.company_id, payment_request_id=request.id, reasons=notify.block_codes(result.reasons))
         raise HTTPException(status.HTTP_409_CONFLICT, result.reasons or ["gateway did not allow execution"])
 
     try:

@@ -36,6 +36,18 @@
                   },
                   {
                     "option": "3 Nightly integrity run"
+                  },
+                  {
+                    "option": "4 Service health watch"
+                  },
+                  {
+                    "option": "5 Work reminders"
+                  },
+                  {
+                    "option": "6 Daily operations digest"
+                  },
+                  {
+                    "option": "7 Invoice re-read retry"
                   }
                 ]
               }

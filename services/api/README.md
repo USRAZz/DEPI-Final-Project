@@ -34,6 +34,7 @@ The frontend reaches these under `/api`; the dev proxy removes that prefix. Full
 | Admin (`app/admin.py`) | `GET /company`, `GET /users`, `POST /users/invite`, `PATCH /users/{id}`, `GET /audit`, `GET /security/summary` | users: Admin; company, audit and security summary: any signed-in user |
 | Assistant (`app/assistant.py`) | `POST /chat`, `POST /reports` (forwarded to the agent), `GET /invoices`, `GET /transactions`, `GET /invoices/{id}/risk` (the agent's read-only tools) | signed in |
 | Internal | `GET /payments/{id}` (gateway), `GET /v1/invoices/{id}/risk-features` (risk): both need `X-Service-Token: $INTERNAL_SERVICE_TOKEN` | services |
+| Operations for n8n (`app/ops.py`) | `GET /v1/ops/summary` (counts, ages and ids for reminders and the digest), `POST /v1/ops/retry-extraction` (reads again the invoices stored while the extractor was down): `X-Service-Token: $N8N_OPS_TOKEN` + `X-Company-Id` (n8n/README.md, contract 4) | n8n |
 | Health | `GET /health` | anyone |
 
 Sign-in: `Authorization: Bearer <JWT>` from `/auth/login`. The `X-User-Id: <id>` development login is off unless
@@ -52,6 +53,13 @@ second gets 409), and a payment request's bank account must be verified **and** 
 - Execute → `POST /v1/execute-check` first; pay only on `allowed: true`, then set `PAID_SIMULATED`.
 - After approvals the status stays `PENDING_APPROVAL`: execute-check only allows a payment in that status.
 
+## Events to n8n
+
+`app/notify.py` posts a signed event to `N8N_DECISION_WEBHOOK_URL` after the decision is stored: `hold` (new
+request needs two approvers), `needs_second_approval`, `block` (execute refused) and `bank_change_pending`.
+Ids and reason codes only, HMAC-SHA256 with `N8N_WEBHOOK_HMAC_SECRET` (32+ characters), a background thread with a
+2 s timeout. Off when either is unset; a failure is logged and never changes a decision (n8n/README.md, contract 2).
+
 ## Database
 
 With `DATABASE_URL` set the api uses PostgreSQL (`app/sql_store.py`); without it, the in-memory
@@ -60,7 +68,7 @@ sample data (`app/store.py`), as before. Both implement `DataStore`, and every a
 ```bash
 export DATABASE_URL=postgresql+psycopg://securefin:change-me@localhost:5432/securefin
 alembic upgrade head              # from services/api
-python -m app.seed                # demo data (our 50 synthetic invoices, app/demo_invoices), only into an empty database
+python -m app.seed                # demo data (our 130 synthetic invoices, app/demo_invoices), only into an empty database
 python -m app.seed --refresh-dates  # sample requests back inside the gateway's 72 h window
 ```
 

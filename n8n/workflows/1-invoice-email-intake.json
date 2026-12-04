@@ -173,7 +173,7 @@
           ]
         },
         "options": {
-          "timeout": 120000
+          "timeout": 200000
         }
       },
       "id": "a6",
@@ -353,7 +353,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// 409 = the API already has this file (UNIQUE source_hash): a duplicate, not a failure.\nconst failed = [];\nfor (const item of $input.all()) {\n  const e = item.json.error ?? {};\n  const status = Number(e.httpCode ?? e.status ?? e.cause?.status ?? e.context?.data?.status ?? 0);\n  const text = String(e.message ?? e.description ?? item.json.error ?? 'no response');\n  if (status === 409 || /\\b409\\b/.test(text)) continue;\n  failed.push(`${item.json.sha256 ?? 'unknown file'}: ${text.slice(0, 160)}`);\n}\nif (!failed.length) return [];\nreturn [{ json: { message: `Invoice intake: ${failed.length} file(s) not uploaded after 3 tries. ` + failed.join(' | ') } }];"
+        "jsCode": "const env = (k) => { try { return String($env[k] ?? ''); } catch (e) { return ''; } };  // '' when unset or blocked\n// 409 = the API already has this file (UNIQUE source_hash): a duplicate, not a failure.\n// From the test form the outcome is shown on screen instead of failing the run.\nconst form = $('Test form').isExecuted;\nconst base = (env('APP_BASE_URL') || 'http://localhost:5173').replace(/\\/+$/, '');\nconst failed = [], seen = [];\nfor (const item of $input.all()) {\n  const e = item.json.error ?? {};\n  const status = Number(e.httpCode ?? e.status ?? e.cause?.status ?? e.context?.data?.status ?? 0);\n  const text = String(e.message ?? e.description ?? item.json.error ?? 'no response');\n  if (status === 409 || /\\b409\\b/.test(text)) {\n    const id = (JSON.stringify(e).match(/invoice_id[^0-9]{0,12}(\\d+)/) ?? [])[1];\n    seen.push(id ? `Invoice #${id}: ${base}/invoices/${id}` : (item.json.sha256 ?? 'unknown file'));\n    continue;\n  }\n  failed.push(`${item.json.sha256 ?? 'unknown file'}: ${text.slice(0, 160)}`);\n}\nif (form) {\n  const plain = failed.length ? `Upload failed after 3 tries / فشل الرفع:\\n${failed.join('\\n')}`\n    : `Already in SecureFin, not stored twice / الملف موجود بالفعل:\\n${seen.join('\\n')}`;\n  return [{ json: { form_reply: true, plain } }];\n}\nif (!failed.length) return [];\nreturn [{ json: { form_reply: false, message: `Invoice intake: ${failed.length} file(s) not uploaded after 3 tries. ` + failed.join(' | ') } }];\n"
       },
       "id": "a7",
       "name": "Real failures only",
@@ -372,6 +372,49 @@
       "name": "Fail the run",
       "type": "n8n-nodes-base.stopAndError",
       "typeVersion": 1,
+      "position": [
+        1760,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const env = (k) => { try { return String($env[k] ?? ''); } catch (e) { return ''; } };  // '' when unset or blocked\nconst html = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst base = (env('APP_BASE_URL') || 'http://localhost:5173').replace(/\\/+$/, '');\n// Connected mode: the api stored the file and read it (or keeps it for the retry when the reader is down). The message holds the invoice number in SecureFin, its status\n// and the check codes: no amounts, vendor names or bank details. The test form gets the same text on screen.\nconst LABEL = { 'VALIDATED': 'ready for a payment request / جاهزة لطلب دفع', 'FLAGGED': 'flagged, a person checks it / عليها ملاحظات',\n  'NEEDS-REVIEW': 'needs review / تحتاج مراجعة' };\nconst names = $('Name file by hash').all();\nreturn $input.all().map((item, i) => {\n  const inv = item.json.invoice ?? {};\n  const issues = (Array.isArray(inv.extraction_issues) ? inv.extraction_issues : []).slice(0, 5);\n  // The reader (extractor) was down: the file is stored, workflow 7 reads it again every 15 minutes.\n  const waiting = issues.includes('EXTRACTOR_UNAVAILABLE');\n  const head = waiting\n    ? ['فاتورة جديدة وصلت بالبريد ومحفوظة، في انتظار القارئ (إعادة قراءة تلقائية كل 15 دقيقة)',\n       'New invoice received by email and stored; the reader is down, it is read again automatically every 15 min']\n    : ['فاتورة جديدة وصلت بالبريد وتمت قراءتها', 'New invoice received by email and read'];\n  const plain = [...head, '',\n    `From / من: ${String(names[i]?.json.sender || 'unknown').slice(0, 120)}`,\n    `Invoice / الفاتورة: #${inv.id}`, `Status / الحالة: ${LABEL[inv.status] ?? inv.status}`,\n    ...(issues.length ? [`Checks / ملاحظات: ${issues.join(', ')}`] : []), '',\n    `Open in SecureFin / افتح في التطبيق: ${base}/invoices/${inv.id}`].join('\\n');\n  return { json: { subject: `SecureFin: invoice #${inv.id} received by email`, plain, text: html(plain) }, pairedItem: i };\n});"
+      },
+      "id": "a17",
+      "name": "Build uploaded message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.form_reply }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "a18",
+      "name": "Answer the test form?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
       "position": [
         1540,
         120
@@ -517,7 +560,13 @@
     },
     "Upload to API": {
       "main": [
-        [],
+        [
+          {
+            "node": "Build uploaded message",
+            "type": "main",
+            "index": 0
+          }
+        ],
         [
           {
             "node": "Real failures only",
@@ -529,6 +578,35 @@
     },
     "Real failures only": {
       "main": [
+        [
+          {
+            "node": "Answer the test form?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build uploaded message": {
+      "main": [
+        [
+          {
+            "node": "Started from test form?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Answer the test form?": {
+      "main": [
+        [
+          {
+            "node": "Show result on screen",
+            "type": "main",
+            "index": 0
+          }
+        ],
         [
           {
             "node": "Fail the run",
