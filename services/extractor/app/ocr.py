@@ -196,6 +196,8 @@ def _paddle_text(full_pl: list[dict], head_pl: list[dict], en_pl: list[dict], pa
 # invents a plausible word, so its text is only ADDED under REREAD_MARKER (never replaces PaddleOCR) and its
 # amounts are dropped: numbers always come from PaddleOCR. Needs torch + transformers and a GPU for speed.
 QARI_MODEL = os.getenv("OCR_QARI_MODEL", "NAMAA-Space/Qari-OCR-v0.3-VL-2B-Instruct")
+# The model repository's commit, so a later push to the Hub cannot change what runs here. Set both together.
+QARI_REVISION = os.getenv("OCR_QARI_REVISION", "dabe11e3990176858b26eacfef3ee16fff1d5970")
 REREAD_SCORE = 0.8  # re-read when the weakest Arabic table line scored below this (21/26 bad pages, 20/104 others)
 REREAD_MARKER = "--- second reading of the item table (QARI-OCR, Arabic words only, may contain errors) ---"
 _QARI_PROMPT = ("Below is the image of one page of a document, as well as some raw textual content that was "
@@ -216,8 +218,9 @@ def _qari_model():
     from transformers import AutoProcessor, Qwen2VLForConditionalGeneration
     device = "cuda" if torch.cuda.is_available() else "cpu"
     model = Qwen2VLForConditionalGeneration.from_pretrained(
-        QARI_MODEL, torch_dtype=torch.float16 if device == "cuda" else torch.float32, device_map=device)
-    return model, AutoProcessor.from_pretrained(QARI_MODEL), device
+        QARI_MODEL, revision=QARI_REVISION, torch_dtype=torch.float16 if device == "cuda" else torch.float32,
+        device_map=device)
+    return model, AutoProcessor.from_pretrained(QARI_MODEL, revision=QARI_REVISION), device
 
 
 def qari_table_lines(img) -> list[str]:

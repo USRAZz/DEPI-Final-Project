@@ -107,7 +107,7 @@ def submit_claim(user: UserDep, store: StoreDep, gateway: GatewayDep, file: Anno
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, f"allowed types: {sorted(ALLOWED)}")
     body = file.file.read(MAX_BYTES + 1)
     if len(body) > MAX_BYTES:
-        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "file larger than 10 MB")
+        raise HTTPException(413, "file larger than 10 MB")
     if not body:
         raise HTTPException(422, "the file is empty")
     caller = Uploader(company_id=user.company_id, user=user, source=InvoiceSource.UPLOAD)

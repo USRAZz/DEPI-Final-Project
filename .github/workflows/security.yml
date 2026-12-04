@@ -1,0 +1,65 @@
+name: Security
+# Known vulnerabilities in what we ship, leaked secrets in the history, and risky code patterns.
+# Also weekly: a new advisory can make unchanged code unsafe.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 5 * * 1"  # Monday 05:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  secrets:
+    name: Secret scan (whole history)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # Values are redacted in the log. A finding fails the job; rotate the secret first, then rewrite history.
+      - run: >-
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1
+          git /repo --redact --no-banner --exit-code 1
+
+  python-deps:
+    name: Python dependencies (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [api, gateway, risk, agent, extractor]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pip-audit==2.10.1
+      - run: pip-audit -r services/${{ matrix.service }}/requirements.txt --progress-spinner off
+
+  frontend-deps:
+    name: Frontend dependencies
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      # What reaches the browser must be clean; test and build tools are reported without failing the job.
+      - run: cd frontend && npm audit --omit=dev --audit-level=high
+      - run: cd frontend && npm audit --audit-level=critical || echo "::warning::advisories in test/build tools (not shipped)"
+
+  code:
+    name: Static analysis (bandit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install bandit==1.9.4
+      # Medium and high severity. A reviewed false positive carries "# nosec <id>" with the reason on the line above.
+      - run: bandit -q -r services/api/app services/gateway/app services/risk/app services/agent/app services/extractor/app ai_core contracts -ll

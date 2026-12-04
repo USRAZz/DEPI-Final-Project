@@ -449,7 +449,8 @@ class SqlStore:
                 # rows came with their own ids: move each id sequence past them so new rows do not collide
                 for table in ("companies", "users", "vendors", "bank_accounts", "invoices", "invoice_line_items",
                               "payment_requests"):
-                    s.execute(text(f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), "
+                    # table names from the fixed tuple above, never from input
+                    s.execute(text(f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), "  # nosec B608
                                    f"(SELECT coalesce(max(id), 0) + 1 FROM {table}), false)"))
 
 

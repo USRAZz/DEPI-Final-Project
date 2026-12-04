@@ -16,8 +16,8 @@ from collections import deque
 from datetime import UTC, datetime
 from functools import cache
 
+import jwt
 from fastapi import APIRouter, HTTPException, Request, status
-from jose import JWTError, jwt
 from pydantic import BaseModel, ConfigDict, Field
 from securefin_contracts import Language, Role, User
 
@@ -62,7 +62,7 @@ def decode_token(token: str) -> dict:
     try:
         claims = jwt.decode(token, _secret(), algorithms=[ALGORITHM])
         int(claims["sub"]), int(claims["company_id"])
-    except (JWTError, KeyError, ValueError, TypeError):
+    except (jwt.InvalidTokenError, KeyError, ValueError, TypeError):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid or expired token",
                             headers={"WWW-Authenticate": "Bearer"}) from None
     return claims

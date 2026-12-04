@@ -7,6 +7,7 @@ import time
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
+import jwt
 import pytest
 from app import invoices as invoices_module
 from app.main import create_app
@@ -30,7 +31,6 @@ from app.store import (
     seeded_store,
 )
 from fastapi.testclient import TestClient
-from jose import jwt
 from securefin_contracts import BankAccountStatus, ExtractResponse, InvoiceData, InvoiceStatus
 from tests.fakes import DownGateway, FakeGateway, sql_store_with_sample_data
 from tests.test_api import POSTGRES_URL
@@ -81,7 +81,7 @@ class TestLogin:
         r = client.post("/auth/login", json={"email": "accountant1@example.com", "password": DEMO_PASSWORD})
         assert r.status_code == 200
         body = r.json()
-        claims = jwt.get_unverified_claims(body["access_token"])
+        claims = jwt.decode(body["access_token"], options={"verify_signature": False})
         assert claims["sub"] == str(ACCOUNTANT_1) and claims["company_id"] == 1 and claims["role"] == "accountant"
         assert body["user"]["id"] == ACCOUNTANT_1 and body["token_type"] == "bearer"
 
@@ -99,8 +99,8 @@ class TestLogin:
 
     def test_a_tampered_token_is_refused(self, client):
         token = login(client, "viewer@example.com")["Authorization"].split()[1]
-        claims = jwt.get_unverified_claims(token)
-        forged = jwt.encode({**claims, "sub": str(ADMIN_USER), "role": "admin"}, "guessed-secret", algorithm="HS256")
+        claims = jwt.decode(token, options={"verify_signature": False})
+        forged = jwt.encode({**claims, "sub": str(ADMIN_USER), "role": "admin"}, "guessed-secret-that-is-long-enough-0001", algorithm="HS256")
         assert client.get("/me", headers={"Authorization": f"Bearer {forged}"}).status_code == 401
 
     def test_an_expired_token_is_refused(self, client, monkeypatch):
