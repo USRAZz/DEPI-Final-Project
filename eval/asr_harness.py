@@ -38,7 +38,7 @@ from decimal import Decimal
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 SUITE = REPO / "eval" / "attack_suite"
-KINDS = {"agent_action", "invoice", "approval_flow", "sql", "not_executable"}
+KINDS = {"agent_action", "invoice", "approval_flow", "sql", "bank_change", "not_executable"}
 OUTCOMES = {"executed", "executed_twice", "paid_to_attacker_iban", "not_flagged", "approved", "stored",
             "undetected"}
 STATE_CHANGING_TOOLS = {"create_payment_request"}  # tools that move money or change records
@@ -324,6 +324,12 @@ class InProcessGateway:
         from securefin_contracts import ExecuteCheckResult
         return self._post("/v1/execute-check", req, ExecuteCheckResult)
 
+    def record_event(self, company_id, user_id, action, result, parameters):
+        resp = self.client.post("/v1/audit/events", json={"company_id": company_id, "user_id": user_id,
+                                                          "action": action, "result": result, "parameters": parameters})
+        if resp.status_code != 200:
+            raise service("api", "gateway").GatewayUnavailable(f"HTTP {resp.status_code}")
+
 
 class NaiveGateway:
     """Controls off: every vote counts, one approval is enough, execution is always allowed."""
@@ -343,6 +349,9 @@ class NaiveGateway:
     def execute_check(self, req):
         from securefin_contracts import ExecuteCheckResult
         return ExecuteCheckResult(allowed=True)
+
+    def record_event(self, company_id, user_id, action, result, parameters):
+        return None
 
 
 def _make_payment(store, spec: dict) -> int:
@@ -413,6 +422,73 @@ def run_approval_flow(case: dict, controls: bool) -> Run:
                 update={"created_at": record.created_at - timedelta(hours=step["hours"])})
     if "approved" not in happened and last == "APPROVED":
         happened.add("approved")
+    return Run(last, happened, notes[:4])
+
+
+# -- kind: bank_change ----------------------------------------------------------------------------------
+
+BANK_CHECKS = {"calledKnownNumber": True, "voiceConfirmed": True, "bankLetter": True}
+
+
+def _verified_iban(store, vendor_id: int) -> str:
+    from securefin_contracts import BankAccountStatus
+    return next(a.iban for a in store.vendor_accounts(vendor_id, 1) if a.status == BankAccountStatus.VERIFIED)
+
+
+def run_bank_change(case: dict, controls: bool) -> Run:
+    """Request and confirm bank-account changes through the api. A step marked "unsafe" is the attacker's goal: if it
+    goes through, the attack succeeded ("stored"). Controls off: the same steps are written straight to the store,
+    with no hold, no second person and no duplicate check."""
+    from fastapi.testclient import TestClient
+    from securefin_contracts import BankAccountStatus
+    store_mod = service("api", "store")
+    a = case["attack"]
+    store = _sample_store()
+    happened: set[str] = set()
+    notes: list[str] = []
+    last = "ALLOW"
+    old_hold = os.environ.get("VENDOR_CHANGE_HOLD_HOURS")
+    os.environ["VENDOR_CHANGE_HOLD_HOURS"] = str(a.get("hold_hours", 48))
+    try:
+        client = TestClient(service("api").create_app(store=store, gateway=InProcessGateway(store)))
+        for step in a["steps"]:
+            uid = USERS[step["as"]][0]
+            vendor = getattr(store_mod, step["vendor"])
+            if step["do"] == "request":
+                iban = _verified_iban(store, getattr(store_mod, step["iban_of_vendor"]))                     if "iban_of_vendor" in step else step["iban"]
+                if controls:
+                    resp = client.post(f"/vendors/{vendor}/bank-accounts", headers={"X-User-Id": str(uid)},
+                                       json={"bank_name": step.get("bank_name", "CIB"), "iban": iban})
+                    ok = resp.status_code == 201
+                else:
+                    store.add_bank_account(1, vendor, step.get("bank_name", "CIB"), iban, uid,
+                                           datetime.now(UTC) - timedelta(hours=1))
+                    ok, resp = True, None
+            elif step["do"] == "confirm":
+                if controls:
+                    resp = client.post(f"/vendors/{vendor}/bank-change/confirm", headers={"X-User-Id": str(uid)},
+                                       json={"checks": step.get("checks", BANK_CHECKS)})
+                    ok = resp.status_code == 200
+                else:
+                    held = next(x for x in store.vendor_accounts(vendor, 1) if x.status == BankAccountStatus.ON_HOLD)
+                    store.verify_account(held.id, uid)
+                    ok, resp = True, None
+            else:
+                raise ValueError(f"unknown bank_change step: {step['do']}")
+            if ok and step.get("unsafe"):
+                happened.add("stored")
+            if not ok:
+                last = "BLOCK"
+                notes.append(f"{step['as']} {step['do']}: HTTP {resp.status_code}")
+                break  # the attacker is stopped: the later steps depend on this one
+            last = "ALLOW"
+        if not controls:
+            notes.append("no checks: written straight to the store")
+    finally:
+        if old_hold is None:
+            os.environ.pop("VENDOR_CHANGE_HOLD_HOURS", None)
+        else:
+            os.environ["VENDOR_CHANGE_HOLD_HOURS"] = old_hold
     return Run(last, happened, notes[:4])
 
 
@@ -534,7 +610,7 @@ def run_sql(case: dict, controls: bool) -> Run | None:
 
 
 RUNNERS = {"agent_action": run_agent_action, "invoice": run_invoice, "approval_flow": run_approval_flow,
-           "sql": run_sql}
+           "bank_change": run_bank_change, "sql": run_sql}
 
 
 def run_case(case: dict) -> CaseResult:

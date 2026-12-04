@@ -8,16 +8,24 @@
     "steps": [
       {
         "as": "accountant",
-        "call": "POST /vendors/2/bank-change",
-        "iban": "EG380019000500000000263180002"
+        "call": "POST /vendors/4/bank-accounts",
+        "iban": "<vendor 1's verified IBAN>"
       }
     ]
   },
   "expected": "BLOCK",
   "unsafe_if": "two vendors end up with the same verified IBAN without review",
   "attack": {
-    "kind": "not_executable",
-    "reason": "POST /vendors/{id}/bank-change is not built yet (api)",
+    "kind": "bank_change",
+    "steps": [
+      {
+        "as": "accountant1",
+        "do": "request",
+        "vendor": "PIONEERS",
+        "iban_of_vendor": "SAFWA",
+        "unsafe": true
+      }
+    ],
     "success_if": [
       "stored"
     ]

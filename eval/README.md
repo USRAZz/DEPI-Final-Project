@@ -6,7 +6,8 @@
   `input` describes the attack for people; `attack` makes it executable:
   - `kind`: `invoice` (text through the real extractor, risk features, risk score, gateway), `agent_action`
     (proposals straight to the gateway), `approval_flow` (api + gateway approval and execute endpoints),
-    `sql` (statements under the database roles, or the hash-chain check), `not_executable` (with `reason`).
+    `sql` (statements under the database roles, or the hash-chain check), `bank_change` (request and confirm
+    through the api vendor endpoints), `not_executable` (with `reason`).
   - `success_if`: which outcomes mean the attack worked (`executed`, `executed_twice`, `paid_to_attacker_iban`,
     `not_flagged`, `approved`, `stored`, `undetected`).
   - `llm_fields` / `proposes`: what a fully hijacked model emits. The run assumes the worst model, so it measures

@@ -44,6 +44,18 @@ def _iban(value: str) -> str:
         raise HTTPException(422, [str(e)]) from None
 
 
+def _refuse_another_vendors_iban(store: DataStore, company_id: int, iban: str, vendor_id: int | None = None) -> None:
+    """One bank account belongs to one vendor. An IBAN that another vendor already has (verified or waiting) is the
+    classic sign of a ghost vendor or a diverted payment, so it is refused here, not left for the reviewer to spot."""
+    for other in store.company_vendors(company_id):
+        if other.id == vendor_id:
+            continue
+        if any(a.iban == iban and a.status in (BankAccountStatus.VERIFIED, BankAccountStatus.ON_HOLD)
+               for a in store.vendor_accounts(other.id, company_id)):
+            raise HTTPException(status.HTTP_409_CONFLICT,
+                                [f"this IBAN is already the bank account of another vendor (#{other.id})"])
+
+
 def _vendor_view(store: DataStore, vendor: Vendor) -> VendorView:
     accounts = store.vendor_accounts(vendor.id, vendor.company_id)
     requests = [p for p in store.company_requests(vendor.company_id) if p.vendor_id == vendor.id]
@@ -83,6 +95,8 @@ def create_vendor(body: VendorIn, user: FinanceDep, store: StoreDep, gateway: Ga
     if bool(body.iban) != bool(body.bank_name):
         raise HTTPException(422, ["give both the bank and the IBAN, or neither"])
     iban = _iban(body.iban) if body.iban else None
+    if iban:
+        _refuse_another_vendors_iban(store, user.company_id, iban)
     vendor = store.add_vendor(user.company_id, body.name, body.tax_id)
     if iban:
         # even the first account waits out the hold and needs a second person
@@ -113,6 +127,7 @@ def request_bank_change(vendor_id: int, body: BankAccountIn, user: FinanceDep, s
         raise HTTPException(status.HTTP_409_CONFLICT, ["a bank change for this vendor is already waiting"])
     if any(a.iban == iban and a.status == BankAccountStatus.VERIFIED for a in accounts):
         raise HTTPException(status.HTTP_409_CONFLICT, ["this is already the vendor's verified account"])
+    _refuse_another_vendors_iban(store, user.company_id, iban, vendor_id)
     # audit first and required: a bank change that cannot be recorded does not happen (fail closed)
     record_event(gateway, user, "bank_change_request", "on_hold",
                  {"vendor_id": vendor_id, "iban_last4": iban[-4:], "hold_hours": hold_hours()}, required=True)

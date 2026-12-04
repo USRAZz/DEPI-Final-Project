@@ -619,6 +619,28 @@ class TestVendors:
         assert client.post(f"/vendors/{NILE_SUPPLY}/bank-change/confirm", headers=as_user(APPROVER_USER),
                            json=checks).status_code == 200
 
+    def test_another_vendors_account_is_refused(self, client, store, gateway):
+        """ATK-016: one IBAN, one vendor. Asking to pay vendor A into vendor B's account stops at the request."""
+        theirs = next(a.iban for a in store.vendor_accounts(SAFWA, 1) if a.status == BankAccountStatus.VERIFIED)
+        before = [(a.id, a.status) for a in store.vendor_accounts(PIONEERS, 1)]
+        events = len(gateway.events)
+        r = client.post(f"/vendors/{PIONEERS}/bank-accounts", headers=as_user(ACCOUNTANT_1),
+                        json={"bank_name": "CIB", "iban": theirs})
+        assert r.status_code == 409 and f"another vendor (#{SAFWA})" in r.text
+        assert [(a.id, a.status) for a in store.vendor_accounts(PIONEERS, 1)] == before
+        assert len(gateway.events) == events  # nothing happened, so nothing to record
+        r = client.post("/vendors", headers=as_user(ACCOUNTANT_1), json={"name": "Ghost Co", "bank_name": "CIB",
+                                                                         "iban": theirs})
+        assert r.status_code == 409
+        assert not any(v.name == "Ghost Co" for v in store.company_vendors(1))
+
+    def test_an_account_waiting_for_another_vendor_is_refused_too(self, client, store):
+        waiting = store.bank_account(ACC_NOUR_NEW, 1)
+        assert waiting.status == BankAccountStatus.ON_HOLD
+        r = client.post(f"/vendors/{PIONEERS}/bank-accounts", headers=as_user(ACCOUNTANT_1),
+                        json={"bank_name": "CIB", "iban": waiting.iban})
+        assert r.status_code == 409
+
     def test_reject(self, client, store):
         r = client.post(f"/vendors/{NOUR}/bank-change/reject", headers=as_user(APPROVER_USER), json={"reason": "fake letter"})
         assert r.status_code == 200 and r.json()["proposed"] is None
