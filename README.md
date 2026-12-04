@@ -8,18 +8,18 @@ English, an assistant answers questions and prepares payments, and every payment
 
 ## Services
 
-| Folder | What it does | Owner | Port (local) |
-|---|---|---|---|
-| `services/api` | companies, users, invoices, vendors, payment requests, approvals and execution through the gateway; the screens' backend; forwards chat and reports to the agent | Karim | 8000 |
-| `services/agent` | assistant: router, read-only agent loop, alerts with reasons, reports (orchestrator-workers + evaluator), risk explanations | Yousra | 8001 (this machine only) |
-| `services/gateway` | allow / hold / block, approvals with HMAC signatures, execute-check, audit hash chain | Anan | 8002 (this machine only) |
-| `services/risk` | rule-based risk score with reason codes | Ziad | 8003 |
-| `services/extractor` | quarantined invoice reader: OCR → LLM fields → checks (incl. hidden-instruction guard) | Yousra | 8004 |
-| `frontend` | React app, Arabic (RTL) and English | Karim + page owners | 5173 |
-| `contracts` | the shared data shapes (Pydantic); every service imports them | all four | – |
-| `n8n` | eight automations: e-mail intake, decision notifications, nightly audit check, health watch, approval reminders, morning digest, re-read when the reader was down, error alerts (profile `n8n`, `n8n/README.md`) | Ziad | 5678 |
-| `ops` | backups with a restore check, health monitoring, production deploy (`ops/README.md`) | Ziad | – |
-| `eval` | attack suite (100 cases) and ASR report, OCR benchmark, AI evaluation (`eval/README.md`) | Ziad, Yousra | – |
+| Folder | What it does | Port (local) |
+|---|---|---|
+| `services/api` | companies, users, invoices, vendors, payment requests, approvals and execution through the gateway; the screens' backend; forwards chat and reports to the agent | 8000 |
+| `services/agent` | assistant: router, read-only agent loop, alerts with reasons, reports (orchestrator-workers + evaluator), risk explanations | 8001 (this machine only) |
+| `services/gateway` | allow / hold / block, approvals with HMAC signatures, execute-check, audit hash chain | 8002 (this machine only) |
+| `services/risk` | rule-based risk score with reason codes | 8003 |
+| `services/extractor` | quarantined invoice reader: OCR → LLM fields → checks (incl. hidden-instruction guard) | 8004 |
+| `frontend` | React app, Arabic (RTL) and English | 5173 |
+| `contracts` | the shared data shapes (Pydantic); every service imports them | – |
+| `n8n` | eight automations: e-mail intake, decision notifications, nightly audit check, health watch, approval reminders, morning digest, re-read when the reader was down, error alerts (profile `n8n`, `n8n/README.md`) | 5678 |
+| `ops` | backups with a restore check, health monitoring, production deploy (`ops/README.md`) | – |
+| `eval` | attack suite (100 cases) and ASR report, OCR benchmark, AI evaluation (`eval/README.md`) | – |
 
 Flow of one invoice: upload → extractor → api stores it (duplicate and bank-account checks) → a person or the
 assistant proposes a payment → gateway decides (role, parameters, risk score from `services/risk`) → approvers sign →
@@ -106,7 +106,7 @@ data; run `python -m app.seed --refresh-dates` when the sample requests pass the
 person as NEEDS-REVIEW with `LLM_UNAVAILABLE`). Scanned PDFs need OCR (PaddleOCR / Tesseract), which runs in Docker,
 not on Vercel; text-layer PDFs and images with a vision model work there.
 
-## AI part (Yousra)
+## AI part
 
 - Prompts: `prompts/<name>_v<N>.md`, loaded by `ai_core/prompts.py` (defaults in `DEFAULT_VERSIONS`: extractor v4,
   finance agent v2, report worker and writer v2, the rest v1; `PROMPT_VERSION_<NAME>` pins another). Every outside

@@ -329,7 +329,7 @@ def generate_report(request: str, ctx: Context | None = None, *, backend=None, t
                    load_prompt("report_orchestrator", today=today.isoformat(),
                                sections="\n".join(f"- {k}: {h}" for k, h in SECTION_HELP.items())),
                    request, Plan)
-    except Exception as e:  # noqa: BLE001 — never guess silently: defaults, and say so in notes
+    except Exception as e:  # noqa: BLE001 - never guess silently: defaults, and say so in notes
         log.warning("report orchestrator failed: %s: %s", type(e).__name__, e)
         plan = None
     keys, start, end, title_hint, plan_notes = checked_plan(plan, today)
@@ -390,7 +390,7 @@ def generate_report(request: str, ctx: Context | None = None, *, backend=None, t
         return fallback(MAX_ROUNDS, f"the text never matched the data: {'; '.join(feedback)[:300]}")
     except BudgetExceeded as e:
         return fallback(0, f"stopped at the cost/time limit: {e}")
-    except Exception as e:  # noqa: BLE001 — bad JSON twice, provider down, no key: the data report still goes out
+    except Exception as e:  # noqa: BLE001 - bad JSON twice, provider down, no key: the data report still goes out
         log.warning("report writing failed: %s: %s", type(e).__name__, e)
         return fallback(0, f"the report text could not be written ({type(e).__name__}); fixed wording used")
 

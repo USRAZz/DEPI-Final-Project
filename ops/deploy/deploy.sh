@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deploy one image tag to this Docker host (owner: M4 Ziad).
+# Deploy one image tag to this Docker host.
 #   ops/deploy/deploy.sh staging            # IMAGE_TAG from .env
 #   ops/deploy/deploy.sh production v0.2.0  # pins IMAGE_TAG for this run
 # Steps: check .env -> pull images -> migrate the database -> start -> wait for /health. Stops at the first failure,

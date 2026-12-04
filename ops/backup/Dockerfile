@@ -1,4 +1,4 @@
-# Backup runner (owner: M4 Ziad). pg_dump must be at least the server's major version, so this starts from the
+# Backup runner. pg_dump must be at least the server's major version, so this starts from the
 # same postgres:16 image the database uses and adds only Python + psycopg for the scripts.
 FROM postgres:16-bookworm
 RUN apt-get update \

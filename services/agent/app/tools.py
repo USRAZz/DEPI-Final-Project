@@ -1,5 +1,5 @@
 """Agent tools. All READ-ONLY. The data source is switchable:
-BACKEND=mock (default, local sample data) or BACKEND=api (Karim's API, called with the user's own token)."""
+BACKEND=mock (default, local sample data) or BACKEND=api (the SecureFin API, called with the user's own token)."""
 import ast
 import operator
 import os

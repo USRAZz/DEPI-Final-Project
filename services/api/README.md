@@ -1,10 +1,10 @@
-# services/api — Platform & Integration API
+# services/api: Platform & Integration API
 
-**Owner:** M1 (Karim) · **Local port:** 8000
+**Local port:** 8000
 
 **Owns (only this service writes):** companies, users, vendors, bank_accounts, invoices (and their files),
 payment_requests, approval_responses, reimbursement claims, subscriptions, JWT sign-in, the simulated payment executor.
-The Alembic migrations live here too (`migrations/`, owner: Ziad).
+The Alembic migrations live here too (`migrations/`).
 
 ## Run alone
 ```bash
@@ -125,6 +125,6 @@ Tests run against `tests/fakes.py`, an in-process stand-in that follows the gate
 - Gateway down or slow → 503; nothing approved, nothing paid.
 
 ## Service rules
-- Import shared types from `securefin_contracts` — never redefine them here.
+- Import shared types from `securefin_contracts`: never redefine them here.
 - Need data owned by another service? Call its endpoint; do not write its tables.
 - Document every new endpoint in this README.

@@ -1,4 +1,4 @@
-"""Subscriptions and billing (Beta; owner Karim).
+"""Subscriptions and billing (Beta).
 
     GET  /billing          the company's plan, usage this month, limits, and the plans on offer
     POST /billing/plan     {plan}   Admin: change the plan (starts a 30-day period)

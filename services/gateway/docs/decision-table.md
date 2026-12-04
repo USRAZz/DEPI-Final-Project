@@ -1,7 +1,5 @@
 # SecureFin Gateway: Decision Table
 
-Owner: Anan Alaa. Status: draft v0.1.
-
 Outcomes are the shared `Decision` values from `securefin_contracts`: `ALLOW`, `PENDING_APPROVAL` and `BLOCK`. Reason codes below are returned as strings in `GatewayDecision.reasons`.
 
 ## How the pipeline runs

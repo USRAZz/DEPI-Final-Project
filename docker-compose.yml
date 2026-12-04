@@ -1,4 +1,4 @@
-# Root compose (owner: M4 Ziad). Only include: lines + shared infra. Each owner edits their own services/<x>/compose.yaml.
+# Root compose. Only include: lines + shared infra. Each service is defined in its own services/<x>/compose.yaml.
 include:
   - services/api/compose.yaml
   - services/agent/compose.yaml

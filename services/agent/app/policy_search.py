@@ -1,6 +1,6 @@
 """Policy retrieval for the assistant's search_policies tool (the "RAG" step of the plan, no embeddings).
 
-The company's policies are YAML files under policies/ (owner: Anan). They are cut into chunks (one rule, or one
+The company's policies are YAML files under policies/. They are cut into chunks (one rule, or one
 setting with its section path), and a question is matched with BM25 over normalized words:
 
 - Arabic letters are folded (أ/إ/آ -> ا, ى -> ي, ة -> ه), diacritics and tatweel removed, "ال" / "و" prefixes

@@ -1,8 +1,8 @@
-# services/risk — Risk Engine (explainable rules)
+# services/risk: Risk Engine (explainable rules)
 
-**Owner:** M4 (Ziad) · **Local port:** 8003
+**Local port:** 8003
 
-**Owns (only this service writes):** the rules engine. `models/` and `notebooks/` are empty placeholders: there is no
+**Owns (only this service writes):** the rules engine. `models/` is an empty placeholder: there is no
 trained model yet, so `shap_reasons` is always empty and `model_version` is `rules-demo-v1`.
 
 **Endpoints:** `POST /v1/score` (`RiskRequest` → `RiskScore`), `GET /health`
@@ -52,6 +52,6 @@ pytest
 ```
 
 ## Rules
-- Import shared types from `securefin_contracts` — never redefine them here.
+- Import shared types from `securefin_contracts`: never redefine them here.
 - Need data owned by another service? Call its endpoint; do not write its tables.
 - Document every new endpoint in this README.

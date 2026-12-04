@@ -1,4 +1,4 @@
-# data/ (owner: M4 Ziad)
+# data/
 
 No real or downloaded datasets are committed, and none is used by the services today: the risk service is rule-based
 (`services/risk/README.md`), so there is no fraud model to train yet.

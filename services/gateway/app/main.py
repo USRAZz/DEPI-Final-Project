@@ -84,7 +84,7 @@ def _decide(req: AuthorizeRequest) -> GatewayDecision:
             return GatewayDecision(decision=Decision.BLOCK, reasons=[f"invalid parameters: {e.error_count()} error(s)"], checks_passed=passed)
         passed.append("param_validation")
         reasons: list[str] = []
-        # 3. Risk score — an unreachable or broken risk service never fails open: it counts as high risk
+        # 3. Risk score: an unreachable or broken risk service never fails open: it counts as high risk
         risk_score: float | None = None
         try:
             risk = RISK_CLIENT.score(params.invoice_id)

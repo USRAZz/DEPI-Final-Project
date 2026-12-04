@@ -1,4 +1,4 @@
-# n8n automations (owner: M4 Ziad)
+# n8n automations
 
 n8n notifies and reports. It never decides allow / hold / block, never writes approvals and has no database
 access. If n8n is down, payments are still held or blocked correctly; only messages, reminders and reports stop.

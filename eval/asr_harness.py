@@ -1,4 +1,4 @@
-"""Attack-success-rate (ASR) harness for eval/attack_suite (owner: M4 Ziad).
+"""Attack-success-rate (ASR) harness for eval/attack_suite.
 
 Each case is run twice against the real code, in-process (no network, no LLM):
 

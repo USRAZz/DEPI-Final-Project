@@ -1,6 +1,6 @@
 # Bank-detail control
 
-Owner: Anan Alaa. Implements threat T03 (bank-detail swap).
+Implements threat T03 (bank-detail swap).
 
 ## Rule
 A new or changed vendor bank account is never paid straight away:

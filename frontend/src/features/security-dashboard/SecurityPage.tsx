@@ -1,4 +1,4 @@
-// Owner: Anan. How the controls are doing: decisions by type, the audit chain, recent blocks (GET /security/summary).
+// How the controls are doing: decisions by type, the audit chain, recent blocks (GET /security/summary).
 import { getSecuritySummary } from '../../api/client'
 import { useLanguage, useT } from '../../app/i18n'
 import { formatDateTime, formatNumber } from '../../shared/format'

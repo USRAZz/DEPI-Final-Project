@@ -1,4 +1,4 @@
-"""Refuse to deploy with an unsafe .env (owner: M4 Ziad). Standard library only.
+"""Refuse to deploy with an unsafe .env. Standard library only.
 
     python ops/deploy/check_env.py staging .env
     python ops/deploy/check_env.py production .env

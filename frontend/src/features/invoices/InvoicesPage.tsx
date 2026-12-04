@@ -1,4 +1,4 @@
-// Owner: Karim. Invoice list and upload (POST /v1/invoices/upload).
+// Invoice list and upload (POST /v1/invoices/upload).
 import { useMemo, useRef, useState, type DragEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { importEtaInvoices, listInvoices, uploadInvoice } from '../../api/client'

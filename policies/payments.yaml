@@ -1,4 +1,4 @@
-# Policy-as-code (owner: M3 Anan). Same file feeds the gateway and (stretch) the policy RAG.
+# Policy-as-code. Same file feeds the gateway and (stretch) the policy RAG.
 version: 0.1
 rules:
   - id: PAY-001

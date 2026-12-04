@@ -1,7 +1,5 @@
 # SecureFin Gateway: Threat Model
 
-Owner: Anan Alaa. Status: draft v0.1 for review at kickoff.
-
 ## Scope
 The gateway (`services/gateway`) decides ALLOW, PENDING_APPROVAL or BLOCK (the shared `Decision` values) for every action proposed by a user or by the AI assistant. It also owns approvals, bank-detail changes and the audit log.
 
@@ -39,7 +37,7 @@ The gateway (`services/gateway`) decides ALLOW, PENDING_APPROVAL or BLOCK (the s
 | T10 | Replay of an old approval | Old signed approval reused for a new payment | Signature covers the payment ID; approvals expire | `APPROVAL_EXPIRED` | Unit |
 | T11 | Gateway outage used to bypass checks | Gateway timeout makes the API skip it | Fail closed: timeout or error means BLOCK | `GATEWAY_UNAVAILABLE` | Integration |
 | T12 | Risky payment slips through | Duplicate invoice or anomalous amount | Risk score from the risk service; high score means PENDING_APPROVAL | `HIGH_RISK` | Unit + integration |
-| T13 | Policy tampering | Rule changed to weaken controls | `policies/` owned by Anan, changes by reviewed PR only | n/a | Code review |
+| T13 | Policy tampering | Rule changed to weaken controls | `policies/` changes by reviewed PR only | n/a | Code review |
 | T14 | Secrets or bank data in logs | Sensitive values written to logs | Masking in structured logs | n/a | Unit (masking) |
 
 ## Open points

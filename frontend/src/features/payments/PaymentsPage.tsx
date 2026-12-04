@@ -1,4 +1,4 @@
-// Owner: Karim. All payment requests, and the bank file (GET /payments/export.csv).
+// All payment requests, and the bank file (GET /payments/export.csv).
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { downloadPaymentsCsv, listPaymentRequests } from '../../api/client'

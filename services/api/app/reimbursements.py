@@ -1,4 +1,4 @@
-"""Expense reimbursement from a receipt photo (Beta; owners Karim + Yousra).
+"""Expense reimbursement from a receipt photo (Beta).
 
     GET  /me/reimbursement-account                   my payee and its bank account (status, hold)
     POST /me/reimbursement-account   {bank_name, iban} set or change it: ON_HOLD, a second person confirms it

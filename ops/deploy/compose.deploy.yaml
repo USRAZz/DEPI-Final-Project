@@ -1,4 +1,4 @@
-# Staging and production on one Docker host (owner: M4 Ziad). Used ON TOP of the root compose file:
+# Staging and production on one Docker host. Used ON TOP of the root compose file:
 #   docker compose -f docker-compose.yml -f ops/deploy/compose.deploy.yaml --env-file .env ...
 # ops/deploy/deploy.sh runs it; read ops/deploy/README.md first.
 #
@@ -45,5 +45,5 @@ services:
     ports: !reset []
   frontend:
     # The dev server (npm run dev) is not for deployment; the built frontend is served separately
-    # (Karim: Vercel static site, or the reverse proxy). Kept out of deployments with a profile.
+    # (a Vercel static site, or the reverse proxy). Kept out of deployments with a profile.
     profiles: [local-frontend]

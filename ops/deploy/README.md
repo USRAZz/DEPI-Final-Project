@@ -1,4 +1,4 @@
-# Environments: local, staging, production (owner: M4 Ziad)
+# Environments: local, staging, production
 
 | | Local | Staging | Production |
 |---|---|---|---|
@@ -9,9 +9,9 @@
 | Sign-in | `X-User-Id` dev login on | dev login **off** | dev login **off** |
 | Ports | every service on 8000-8004 | only api, on `127.0.0.1:8000` behind a TLS proxy | same as staging |
 | Backups | none | optional | `ops/compose.yaml` backup container + monthly drill (`ops/README.md`) |
-| Who deploys | everyone | Ziad (or Karim), any time | Karim as release owner, after the release checklist |
+| Who deploys | everyone | the operations lead, any time | the release owner, after the release checklist |
 
-Release flow (team plan, section 7): PRs go into `dev` → images `:staging` → deploy staging → test there →
+Release flow: PRs go into `dev` → images `:staging` → deploy staging → test there →
 merge `dev` into `main` → tag `vX.Y.Z` on `main` → images `:vX.Y.Z` → deploy production with that tag.
 
 ## Files
@@ -38,7 +38,7 @@ ops/deploy/deploy.sh staging
 ```
 
 Put a reverse proxy with TLS (Caddy or nginx) in front of `127.0.0.1:8000`. The built frontend is served
-separately (Karim: Vercel static site or the same proxy); the compose `frontend` service is the dev server and
+separately (a Vercel static site or the same proxy); the compose `frontend` service is the dev server and
 is not started here.
 
 ## Every later deploy
@@ -56,7 +56,7 @@ ops/deploy/deploy.sh production v0.2.0   # production always names its tag
 `ops/deploy/deploy.sh production <previous tag>`. Migrations are not reversed automatically. Rule for every
 migration: a release only adds (expand now, remove in a later release), so the previous version still runs on
 the newer schema. If a release has to undo a
-migration, restore the pre-release backup instead (`ops/README.md`, "Restore for real") — take one right before
+migration, restore the pre-release backup instead (`ops/README.md`, "Restore for real"); take one right before
 every production deploy (backup container from `ops/compose.yaml`):
 
 ```bash

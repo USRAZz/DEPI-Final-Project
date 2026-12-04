@@ -1,6 +1,6 @@
-# services/agent — AI Agent
+# services/agent: AI Agent
 
-**Owner:** M2 (Yossra) · **Local port:** 8001
+**Local port:** 8001
 
 **Owns (only this service writes):** finance agent loop, read-only tool wrappers (call the api with the user's own
 identity), risk explainer. The invoice reader is a separate service: `services/extractor`.
@@ -16,7 +16,7 @@ agent loop (plan → one read-only tool → observe, at most `LLM_MAX_STEPS`, wi
 - **Proposals only for payment requests.** If the router did not classify the user's message as `payment_request`,
   any proposal the model makes is dropped and the user is told (a pasted e-mail asking to pay, attack ATK-006).
 - **Chat memory.** `history` (≤ 20 turns, the last 10 are used, 1,000 characters each) is passed to the agent as ONE
-  tagged data message — a client could forge an "assistant" turn, so it is never treated as a real one. The router
+  tagged data message, because a client could forge an "assistant" turn, so it is never treated as a real one. The router
   sees the last exchange, so "yes, pay it" works; the language is still detected from the new message.
 - Headers (set by the api, `app/assistant.py`): `X-Service-Token` (`AGENT_SERVICE_TOKEN`), the user's
   `Authorization: Bearer <JWT>` when there is one, `X-User-Id` and `X-User-Role`. The tools forward the user's identity,
@@ -28,7 +28,7 @@ agent loop (plan → one read-only tool → observe, at most `LLM_MAX_STEPS`, wi
   from the data, so it is there even when the model forgets; a flagged invoice the model did not score is scored here.
 - `sources`: the read-only tools the answer is based on. The UI page is `frontend/src/features/agent-chat`.
 
-## `POST /v1/reports` (`ReportRequest` → `Report`) — pattern ④, `app/reports.py`
+## `POST /v1/reports` (`ReportRequest` → `Report`): pattern ④, `app/reports.py`
 Orchestrator-workers + evaluator-optimizer, as in the flowchart:
 
 1. **Orchestrator** (LLM, `report_orchestrator_v1`) reads the request and picks the sections and the period from a
@@ -37,8 +37,8 @@ Orchestrator-workers + evaluator-optimizer, as in the flowchart:
 2. **Facts** (code): each section's numbers from the same read-only tools as the chat, with the user's identity.
 3. **Workers** (LLM, `report_worker_v2`, in parallel): one section each, from its own facts only.
 4. **Synthesizer** (LLM, `report_writer_v2`): title + summary → draft.
-5. **Evaluator**: code first — every number in the draft must exist in the facts, every section in order, the
-   user's script — then the LLM (`report_evaluator_v1`): clear, complete, consistent?
+5. **Evaluator**: code first (every number in the draft must exist in the facts, every section in order, the
+   user's script), then the LLM (`report_evaluator_v1`): clear, complete, consistent?
 6. **Optimizer** (`report_writer_v2` with the feedback), at most 3 evaluation rounds.
 
 `quality`: `passed` (numbers checked + evaluator OK) · `numbers_checked` (numbers OK, evaluator feedback in `notes`)
@@ -81,7 +81,7 @@ pytest
 `python eval/ai_eval/run_ai_eval.py` from the repo root (needs an LLM key). See `eval/ai_eval/README.md`.
 
 ## Rules
-- Import shared types from `securefin_contracts` — never redefine them here.
+- Import shared types from `securefin_contracts`: never redefine them here.
 - Need data owned by another service? Call its endpoint; do not write its tables.
 - Document every new endpoint in this README.
 

@@ -1,5 +1,4 @@
 # SecureFin gateway: which tools each role may call.
-# Owner: Anan Alaa. Changes only by reviewed PR.
 # Deny by default: a role or tool not listed here is BLOCKED.
 version: 1
 

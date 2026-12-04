@@ -1,6 +1,6 @@
-# services/gateway — AI Security Gateway (deterministic, no LLM)
+# services/gateway: AI Security Gateway (deterministic, no LLM)
 
-**Owner:** M3 (Anan) · **Local port:** 8002
+**Local port:** 8002
 
 **Owns (only this service writes):** repo-root `policies/*.yaml`, approvals, vendor_change_requests, audit_log (the ONLY writer) + chain verifier
 
@@ -17,7 +17,7 @@ pytest
 ```
 
 ## Rules
-- Import shared types from `securefin_contracts` — never redefine them here.
+- Import shared types from `securefin_contracts`: never redefine them here.
 - Need data owned by another service? Call its endpoint; do not write its tables.
 - Document every new endpoint in this README.
 

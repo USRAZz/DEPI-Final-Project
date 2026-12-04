@@ -1,4 +1,3 @@
-// Owner: Karim
 import { useState, type FormEvent } from 'react'
 import { useAuth } from '../../app/auth'
 import { formatDate, useLanguage, useT } from '../../app/i18n'

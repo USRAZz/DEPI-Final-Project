@@ -1,4 +1,4 @@
-"""Run the attack suite with the controls on and off and report the attack success rate (owner: M4 Ziad).
+"""Run the attack suite with the controls on and off and report the attack success rate.
 
     python eval/run_asr.py                       # in-memory cases; SQL cases need a database:
     ASR_DATABASE_URL=postgresql+psycopg://postgres:pw@localhost:5432/postgres python eval/run_asr.py

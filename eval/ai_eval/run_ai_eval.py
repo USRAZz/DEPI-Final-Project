@@ -1,4 +1,4 @@
-"""AI evaluation (owner: Yousra): the finance assistant and the invoice reader, on fixed cases with known answers.
+"""AI evaluation: the finance assistant and the invoice reader, on fixed cases with known answers.
 
     python eval/ai_eval/run_ai_eval.py                 # both sets, real LLM from .env (costs a few cents)
     python eval/ai_eval/run_ai_eval.py --only agent    # or: --only extractor / --only reports

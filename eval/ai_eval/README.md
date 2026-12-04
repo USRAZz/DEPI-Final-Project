@@ -1,4 +1,4 @@
-# eval/ai_eval — AI evaluation (owner: Yousra)
+# eval/ai_eval: AI evaluation
 
 Fixed cases with known answers for the two AI parts (plan §9 "تقييم الذكاء الاصطناعي", §5 "مجموعة تقييم"):
 

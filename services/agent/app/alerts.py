@@ -43,7 +43,7 @@ def build_alerts(calls: list[tuple[str, dict, object]], backend, ctx, lang: str)
         if risk is None and backend is not None:
             try:
                 risk = backend.get_risk_score(ctx, invoice_id) or {}
-            except Exception:  # noqa: BLE001 — the alert still goes out with the invoice's own codes
+            except Exception:  # noqa: BLE001 - the alert still goes out with the invoice's own codes
                 risk = {}
         risk = risk or {}
         codes = list(dict.fromkeys([*risk.get("rule_hits", []), *inv.get("extraction_issues", [])]))

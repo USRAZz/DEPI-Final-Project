@@ -1,6 +1,6 @@
 """Mask bank and personal data before any text reaches the LLM provider.
 
-Decision (SecureFin plan 1.2): OpenAI is the LLM provider, so IBANs, tax registration numbers, phone
+The LLM providers are external services, so IBANs, tax registration numbers, phone
 numbers and e-mail addresses are replaced with placeholders before every call. Values the pipeline needs
 (IBAN, tax id) are read from the OCR text by code instead, with find_ibans / find_tax_ids.
 """

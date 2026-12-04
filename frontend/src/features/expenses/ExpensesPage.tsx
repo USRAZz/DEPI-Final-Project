@@ -1,4 +1,4 @@
-// Owners: Karim + Yousra (Beta). Expense reimbursement: my payee account, a receipt photo, my claims.
+// Expense reimbursement (Beta): my payee account, a receipt photo, my claims.
 // The receipt is read like any invoice and paid back through the usual payment request, gateway and approvals.
 import { useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'

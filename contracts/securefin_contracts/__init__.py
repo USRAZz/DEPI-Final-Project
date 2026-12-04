@@ -1,4 +1,4 @@
-"""Shared contracts for SecureFin AI. Every service imports types from here — never redefine them."""
+"""Shared contracts for SecureFin AI. Every service imports types from here. Never redefine them."""
 from .actions import ChatRequest, ChatResponse, ChatTurn, InvoiceAlert, ProposedAction, ToolName
 from .audit import AuditEntry, AuditEvent
 from .common import (

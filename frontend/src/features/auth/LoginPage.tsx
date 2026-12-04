@@ -1,4 +1,3 @@
-// Owner: Karim
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { login, signup } from '../../api/client'

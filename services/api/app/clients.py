@@ -19,5 +19,5 @@ async def gateway_authorize(req: AuthorizeRequest) -> GatewayDecision:
                                   headers={"X-Service-Token": token} if token else {})
             r.raise_for_status()
             return GatewayDecision.model_validate(r.json())
-    except Exception as exc:  # noqa: BLE001 — fail closed on purpose
+    except Exception as exc:  # noqa: BLE001 - fail closed on purpose
         return GatewayDecision(decision=Decision.BLOCK, reasons=[f"gateway unavailable: {type(exc).__name__}"])
