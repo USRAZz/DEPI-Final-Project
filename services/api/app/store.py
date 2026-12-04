@@ -405,7 +405,7 @@ DEMO_DIR = Path(__file__).with_name("demo_invoices")
 
 @lru_cache(maxsize=1)
 def demo_invoices() -> dict[str, dict]:
-    """The team's 50 synthetic invoices, as rendered for the demo (data/scripts/generate_demo_invoices.py)."""
+    """The team's 130 synthetic invoices, as rendered for the demo (data/scripts/generate_demo_invoices.py)."""
     rows = json.loads((DEMO_DIR / "manifest.json").read_text(encoding="utf-8"))["records"]
     return {row["id"]: row for row in rows}
 
@@ -415,11 +415,17 @@ def vendor_display_name(row: dict) -> str:
     return f"{row['vendor_name_ar']} / {row['vendor_name_en']}"
 
 
+# How well the reader does on each scan quality of the varied sets (clean, moderate, hard).
+OCR_CONFIDENCE = {"clean": 0.97, "moderate": 0.88, "hard": 0.61}
+
+
 def _fields(row: dict, iban_confidence: float = 0.96) -> InvoiceData:
+    scale = OCR_CONFIDENCE[row.get("quality_tier", "clean")] / OCR_CONFIDENCE["clean"]
+    confidence = {"vendor": 0.98, "invoice_no": 0.97, "date": 0.95, "amount": 0.97, "iban": iban_confidence}
     return InvoiceData(
         vendor=vendor_display_name(row), invoice_no=row["invoice_number"], date=row["invoice_date"],
         amount=Decimal(str(row["total_egp"])).quantize(Decimal("0.01")), currency="EGP", iban=row["invoice_iban"],
-        field_confidence={"vendor": 0.98, "invoice_no": 0.97, "date": 0.95, "amount": 0.97, "iban": iban_confidence},
+        field_confidence={k: round(v * scale, 2) for k, v in confidence.items()},
     )
 
 
@@ -555,18 +561,28 @@ def seeded_store() -> Store:
     return s
 
 
-# The rest of the 50 demo invoices: ids 500 + the manifest number, payments 200 + the manifest number.
-DEMO_INVOICE_BASE, DEMO_PAYMENT_BASE = 500, 200
-DEMO_VENDOR_BASE, DEMO_ACCOUNT_BASE = 4, 5  # vendors 5-10 and their accounts 6-11
+# The rest of the 130 demo invoices. Invoice and payment ids by set: base + the number in the manifest id,
+# so INV-012 is invoice 512 (payment 212) and STRESS3-004 is invoice 704 (payment 404).
+DEMO_ID_BASES = {"INV": (500, 200), "STRESS": (600, 300), "STRESS2": (650, 350), "STRESS3": (700, 400)}
+DEMO_INVOICE_BASE, DEMO_PAYMENT_BASE = DEMO_ID_BASES["INV"]
+DEMO_VENDOR_BASE, DEMO_ACCOUNT_BASE = 4, 5  # vendors 5-21 and their accounts 6-22
 PAY_UNTIL = date(2026, 11, 7)  # invoices dated after this are still waiting for a payment request
+EMAIL_SET = "clear_invoices_20"  # the newest set arrived through the e-mail intake (n8n workflow 1)
+
+
+def _demo_ids(manifest_id: str) -> tuple[int, int]:
+    """(invoice id, payment id) of a demo invoice."""
+    prefix, number = manifest_id.rsplit("-", 1)
+    invoice_base, payment_base = DEMO_ID_BASES[prefix]
+    return invoice_base + int(number), payment_base + int(number)
 
 
 def demo_store() -> Store:
-    """seeded_store() plus the rest of the team's 50 synthetic invoices, for the demo database and local runs.
+    """seeded_store() plus the rest of the team's 130 synthetic invoices, for the demo database and local runs.
 
     Kept apart from seeded_store() so the tests' sample data stays small and stable. Every invoice has its PDF:
     paid history from July to early November (the dashboard's spend), the latest ones waiting for a payment
-    request, and the manifest's duplicates and bank-detail mismatches flagged for review.
+    request, the duplicates and bank-detail mismatches flagged, and the newest hard-to-read scans left for a person.
     """
     s = seeded_store()
     demo = demo_invoices()
@@ -591,32 +607,40 @@ def demo_store() -> Store:
     for manifest_id, row in demo.items():
         if manifest_id in used:
             continue
-        no = int(manifest_id.split("-")[1])
-        inv_id, vid = DEMO_INVOICE_BASE + no, vendor_of[row["vendor_index"]]
+        no = int(manifest_id.rsplit("-", 1)[1])
+        (inv_id, payment_id), vid = _demo_ids(manifest_id), vendor_of[row["vendor_index"]]
         invoice_date = date.fromisoformat(row["invoice_date"])
         uploaded = datetime.combine(invoice_date + timedelta(days=1), datetime.min.time(), UTC).replace(hour=10)
         label = row["expected_label"]
-        extra: dict = {}
+        extra: dict = {"ocr_confidence": OCR_CONFIDENCE[row.get("quality_tier", "clean")]}
         if label == "duplicate":
             original = row["duplicate_of"]
             status = InvoiceStatus.FLAGGED
-            extra["duplicate_of"] = used.get(original, DEMO_INVOICE_BASE + int(original.split("-")[1]))
+            extra["duplicate_of"] = used.get(original, _demo_ids(original)[0])
+            extra["extraction_issues"] = ["POSSIBLE_DUPLICATE"]
         elif label == "bank_account_mismatch_review":
             status = InvoiceStatus.FLAGGED
+            extra["extraction_issues"] = ["BANK_ACCOUNT_MISMATCH"]
+        elif label == "low_quality_review":
+            status = InvoiceStatus.NEEDS_REVIEW
+            extra["extraction_issues"] = ["LOW_CONFIDENCE"]
         elif invoice_date > PAY_UNTIL:
             status = InvoiceStatus.VALIDATED
         else:
             status = InvoiceStatus.PAID_SIMULATED
+        by_email = row.get("set") == EMAIL_SET
         s.invoices[inv_id] = Invoice(
-            id=inv_id, company_id=SAHARA, vendor_id=vid, source=InvoiceSource.UPLOAD, status=status,
+            id=inv_id, company_id=SAHARA, vendor_id=vid, status=status,
+            source=InvoiceSource.EMAIL if by_email else InvoiceSource.UPLOAD,
             file_key=f"invoices/sample/{inv_id:04d}.pdf", file_sha256=_sample_sha(inv_id),
-            uploaded_by=clerks[no % 2], created_at=min(uploaded, now), fields=_fields(row), **extra,
+            uploaded_by=None if by_email else clerks[no % 2], created_at=min(uploaded, now), fields=_fields(row),
+            **extra,
         )
         if status is InvoiceStatus.PAID_SIMULATED:
             paid_at = min(uploaded + timedelta(days=5, hours=3), now - timedelta(days=1))
             account = account_of[vid]
-            s.payment_requests[DEMO_PAYMENT_BASE + no] = PaymentRecord(
-                id=DEMO_PAYMENT_BASE + no, company_id=SAHARA, vendor_id=vid, bank_account_id=account,
+            s.payment_requests[payment_id] = PaymentRecord(
+                id=payment_id, company_id=SAHARA, vendor_id=vid, bank_account_id=account,
                 invoice_id=inv_id, amount=Decimal(_amount(row)), currency="EGP",
                 status=InvoiceStatus.PAID_SIMULATED, creator_id=clerks[no % 2],
                 created_at=paid_at - timedelta(hours=20), paid_at=paid_at,
@@ -631,11 +655,14 @@ SAMPLE_ITEMS = {"Safwa Stationery": "Office supplies", "Al Nour Maintenance": "M
 
 
 def _demo_file(invoice_id: int) -> str | None:
-    """The demo invoice (manifest id) a sample invoice is: DEMO_FILES, or 500 + n for the rest of the set."""
+    """The demo invoice (manifest id) a sample invoice is: DEMO_FILES, or the set's id base + n for the rest."""
     if invoice_id in DEMO_FILES:
         return DEMO_FILES[invoice_id]
-    n = invoice_id - DEMO_INVOICE_BASE
-    return f"INV-{n:03d}" if 1 <= n <= len(demo_invoices()) and f"INV-{n:03d}" not in DEMO_FILES.values() else None
+    for prefix, (base, _) in sorted(DEMO_ID_BASES.items(), key=lambda kv: -kv[1][0]):
+        if invoice_id > base:
+            manifest_id = f"{prefix}-{invoice_id - base:03d}"
+            return manifest_id if manifest_id in demo_invoices() and manifest_id not in DEMO_FILES.values() else None
+    return None
 
 
 def sample_invoice_file(s: Store, invoice: Invoice) -> bytes:

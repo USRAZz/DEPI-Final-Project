@@ -17,7 +17,7 @@ English, an assistant answers questions and prepares payments, and every payment
 | `services/extractor` | quarantined invoice reader: OCR → LLM fields → checks (incl. hidden-instruction guard) | Yousra | 8004 |
 | `frontend` | React app, Arabic (RTL) and English | Karim + page owners | 5173 |
 | `contracts` | the shared data shapes (Pydantic); every service imports them | all four | – |
-| `n8n` | e-mail intake, notifications, nightly audit check, health watch (profile `n8n`) | Ziad | 5678 |
+| `n8n` | eight automations: e-mail intake, decision notifications, nightly audit check, health watch, approval reminders, morning digest, re-read when the reader was down, error alerts (profile `n8n`, `n8n/README.md`) | Ziad | 5678 |
 | `ops` | backups with a restore check, health monitoring, production deploy (`ops/README.md`) | Ziad | – |
 | `eval` | attack suite (100 cases) and ASR report, OCR benchmark, AI evaluation (`eval/README.md`) | Ziad, Yousra | – |
 
@@ -79,11 +79,13 @@ Sample users (sample data only, named after their job): `admin@example.com` (Adm
 (Viewer); password `SecureFin@2026`. Sign-in is a JWT (`POST /auth/login`); the `X-User-Id` development login is off
 on deployments.
 
-Demo data: the sample company, Sahara Trading Co., works with the ten vendors of the team's 50 synthetic invoices
-(`tests/fixtures/synthetic`). `python -m app.seed` loads all 50, each with its PDF: paid history from July to
-November 2026, the latest invoices waiting for payment, and the set's 4 duplicates and 6 bank-detail mismatches
-flagged for review. The PDFs in `services/api/app/demo_invoices/` are the same invoices with valid fake IBANs and
-dates moved forward 180 days (`python data/scripts/generate_demo_invoices.py` renders them again). Upload any of
+Demo data: the sample company, Sahara Trading Co., works with 21 vendors and all 130 of the team's synthetic
+invoices (the four sets in `tests/fixtures/synthetic`). `python -m app.seed` loads all 130, each with its PDF: paid
+history from July to November 2026, the newest invoices ready for a payment request (the last 20 arrived by
+e-mail), two hard-to-read scans waiting for a person, and the duplicates and bank-detail mismatches flagged for
+review (among them two planted in the newest invoices). The PDFs in `services/api/app/demo_invoices/` are the
+same invoices with valid fake IBANs, dates moved before 2026-12-04 and, for the varied sets, the same clean /
+moderate / hard scan quality (`python data/scripts/generate_demo_invoices.py` renders them again). Upload any of
 them to watch the extractor, the vendor match and the duplicate check work on a real file.
 
 **Vercel** (one project: the screens as static files, the five services in one Python function; only the api is
