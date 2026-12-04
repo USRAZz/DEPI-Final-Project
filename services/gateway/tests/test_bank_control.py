@@ -37,7 +37,7 @@ def review(**kw) -> BankChangeReview:
 def pay(**kw) -> PaymentRequestInfo:
     base = {"id": 1, "company_id": 1, "creator_id": 7, "invoice_id": 2, "vendor_id": 3, "amount": Decimal("500"),
             "currency": "EGP", "status": InvoiceStatus.PENDING_APPROVAL, "created_at": NOW - timedelta(hours=1),
-            "bank_account_id": 5, "bank_account_status": BankAccountStatus.VERIFIED}
+            "bank_account_id": 5, "bank_account_status": BankAccountStatus.VERIFIED, "risk_score": 10}
     return PaymentRequestInfo(**{**base, **kw})
 
 

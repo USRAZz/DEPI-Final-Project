@@ -85,9 +85,12 @@ class GatewayPolicy(_Strict):
         """Tools a role may call. A role missing from the file gets nothing."""
         return self.role_tools.roles.get(role, frozenset())
 
-    def required_approvers(self, amount: Decimal, currency: str) -> int:
-        """2 above the threshold; any non-EGP amount always needs 2 (no FX rate in policy)."""
+    def required_approvers(self, amount: Decimal, currency: str, risk_score: float | None = 0.0) -> int:
+        """2 above the threshold; any non-EGP amount always needs 2 (no FX rate in policy); a risk score at or above
+        risk.hold_score, or no score at all (risk service down: None), also needs 2 (fail closed)."""
         if currency != BASE_CURRENCY:
+            return 2
+        if risk_score is None or risk_score >= self.defaults.risk.hold_score:
             return 2
         return 2 if amount > self.defaults.approvals.two_approver_threshold_egp else 1
 

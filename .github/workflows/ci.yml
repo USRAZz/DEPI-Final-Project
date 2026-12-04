@@ -31,7 +31,7 @@ jobs:
       - run: cd services/${{ matrix.service }} && pytest -q
 
   ai:
-    # The AI part across services (owner: Yousra): ai_core, prompt-injection guard, report writer, Jev routing and the
+    # The AI part across services: ai_core, prompt-injection guard, report writer, Jev routing and the
     # AI evaluation's case files and scoring (eval/ai_eval). Offline: scripted fake LLMs, no key, no cost.
     # The real-LLM evaluation is `python eval/ai_eval/run_ai_eval.py` (needs a key; run it when prompts change).
     needs: contracts
@@ -119,4 +119,4 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: "20" }
-      - run: cd frontend && npm install && npm run build
+      - run: cd frontend && npm ci && npm test && npm run build

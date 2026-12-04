@@ -1,4 +1,4 @@
-# Never send these to a docker build (owner: M4 Ziad)
+# Never send these to a docker build
 .env
 .env.*
 !.env.example

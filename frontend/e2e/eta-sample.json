@@ -1,6 +1,6 @@
 {
-  "issuer": {"type": "B", "id": "200123456", "name": "Cairo Net"},
-  "receiver": {"type": "B", "id": "300987654", "name": "Delta Trading Co."},
+  "issuer": {"type": "B", "id": "200123456", "name": "Nile Supply Co."},
+  "receiver": {"type": "B", "id": "300987654", "name": "Sahara Trading Co."},
   "documentType": "I",
   "documentTypeVersion": "1.0",
   "dateTimeIssued": "2026-11-20T10:00:00Z",

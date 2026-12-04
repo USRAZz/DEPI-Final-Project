@@ -1,9 +1,9 @@
-"""Expense reimbursement: employee_payees and reimbursement_claims (Beta, owners Karim + Yousra)
+"""Expense reimbursement: employee_payees and reimbursement_claims (Beta)
 
 An employee who paid an expense uploads the receipt; it is read like any invoice and paid to the employee through
 the normal payment request, gateway and approvals. The employee's bank account is a vendor record
 (employee_payees), so it gets the same 48-hour hold and second-person confirmation as any vendor account.
-Both tables are per company with row-level security, like the other api tables. For Ziad's review (schema owner).
+Both tables are per company with row-level security, like the other api tables.
 
 Revision ID: 0004
 Revises: 0003

@@ -19,7 +19,7 @@ from .schemas import CATEGORIES, CategoryResult, ExtractionResult, InvoiceFields
 
 log = logging.getLogger(__name__)
 
-_SEEN: dict[str, str] = {}  # in-memory duplicate memory for local tests; Ziad's risk service replaces it
+_SEEN: dict[str, str] = {}  # in-memory duplicate memory for local tests; the risk service replaces it
 
 
 def _iban_ok(iban: str) -> bool:

@@ -64,13 +64,15 @@ class PostgresAuditLog:
             row = entry.model_dump(include=set(_COLUMNS) | {"prev_hash", "entry_hash"})
             row["parameters"] = json.dumps(row["parameters"], default=str)
             values = ", ".join("CAST(:parameters AS jsonb)" if k == "parameters" else f":{k}" for k in row)
-            new_id = c.execute(text(f"INSERT INTO audit_log ({', '.join(row)}) VALUES ({values}) RETURNING id"),
+            # column names are the model's fixed fields and the values are bound parameters (bandit B608)
+            new_id = c.execute(text(f"INSERT INTO audit_log ({', '.join(row)}) VALUES ({values}) RETURNING id"),  # nosec B608
                                row).scalar()
             return entry.model_copy(update={"id": new_id})
 
     def entries(self, company_id: int) -> list[AuditEntry]:
         with tenant_tx(self.engine, company_id) as c:
-            rows = c.execute(text(f"SELECT id, {', '.join(_COLUMNS)}, prev_hash, entry_hash "
+            # the column names are the fixed _COLUMNS (bandit B608)
+            rows = c.execute(text(f"SELECT id, {', '.join(_COLUMNS)}, prev_hash, entry_hash "  # nosec B608
                                   "FROM audit_log ORDER BY id")).mappings()
             return [AuditEntry(**r) for r in rows]
 

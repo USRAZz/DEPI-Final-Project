@@ -39,7 +39,7 @@ describe('sign-in', () => {
 
   it('signs in with a demo account, stores the token and opens the dashboard', async () => {
     renderAt('/')
-    await userEvent.click(await screen.findByRole('button', { name: /sara@example.com/ }))
+    await userEvent.click(await screen.findByRole('button', { name: /accountant1@example.com/ }))
     await userEvent.click(screen.getByRole('button', { name: 'دخول' }))
     expect(await screen.findByRole('heading', { name: 'لوحة التحكم' })).toBeInTheDocument()
     expect(localStorage.getItem('token')).toBe('token-3')
@@ -49,14 +49,14 @@ describe('sign-in', () => {
 
   it('shows the refusal for a wrong password', async () => {
     renderAt('/login')
-    await userEvent.type(await screen.findByLabelText('البريد الإلكتروني'), 'sara@example.com')
+    await userEvent.type(await screen.findByLabelText('البريد الإلكتروني'), 'accountant1@example.com')
     await userEvent.type(screen.getByLabelText('كلمة السر'), 'nope')
     await userEvent.click(screen.getByRole('button', { name: 'دخول' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('wrong e-mail or password')
   })
 
   it('signs out', async () => {
-    api.signInAs('karim')
+    api.signInAs('admin')
     renderAt('/')
     await userEvent.click(await screen.findByRole('button', { name: 'تسجيل الخروج' }))
     expect(await screen.findByRole('heading', { name: 'تسجيل الدخول' })).toBeInTheDocument()
@@ -66,7 +66,7 @@ describe('sign-in', () => {
 
 describe('app shell', () => {
   it('opens in Arabic and switches to English', async () => {
-    api.signInAs('karim')
+    api.signInAs('admin')
     renderAt('/')
     expect(await screen.findByRole('heading', { name: 'لوحة التحكم' })).toBeInTheDocument()
     expect(document.documentElement.dir).toBe('rtl')
@@ -76,10 +76,10 @@ describe('app shell', () => {
   })
 
   it('shows the company from the api and the dashboard numbers from the api', async () => {
-    api.signInAs('karim')
+    api.signInAs('admin')
     renderAt('/')
-    expect(await screen.findByText('Delta Trading Co.')).toBeInTheDocument()
-    expect(await screen.findByText('Nile Paper')).toBeInTheDocument()
+    expect(await screen.findByText('Sahara Trading Co.')).toBeInTheDocument()
+    expect(await screen.findByText('Safwa Stationery')).toBeInTheDocument()
     expect(screen.getByText('٨٬٨٠٠٫٠٠ ج.م')).toBeInTheDocument()
     expect(screen.getAllByRole('link', { name: 'مراجعة' })).toHaveLength(1)
   })
@@ -100,7 +100,7 @@ describe('app shell', () => {
   })
 
   it('shows the not-found page for an unknown path', async () => {
-    api.signInAs('karim')
+    api.signInAs('admin')
     renderAt('/no-such-page')
     expect(await screen.findByText('الصفحة دي مش موجودة.')).toBeInTheDocument()
   })
@@ -108,7 +108,7 @@ describe('app shell', () => {
 
 describe('payment approval', () => {
   it('lets a different user approve through the api', async () => {
-    api.signInAs('mona')
+    api.signInAs('approver')
     renderAt('/payments/187')
     const approve = await screen.findByRole('button', { name: 'اعتماد وتوقيع' })
     expect(approve).toBeEnabled()
@@ -118,7 +118,7 @@ describe('payment approval', () => {
   })
 
   it('does not offer approval to the creator (maker-checker)', async () => {
-    api.signInAs('sara')
+    api.signInAs('accountant1')
     renderAt('/payments/187')
     expect(await screen.findByRole('button', { name: 'اعتماد وتوقيع' })).toBeDisabled()
     expect(screen.getByText('انت اللي عملت الطلب ده، فما ينفعش تعتمده.')).toBeInTheDocument()
@@ -127,7 +127,7 @@ describe('payment approval', () => {
 
 describe('invoices', () => {
   it('flags a possible duplicate and a low-confidence field', async () => {
-    api.signInAs('sara')
+    api.signInAs('accountant1')
     renderAt('/invoices/412')
     expect(await screen.findByRole('alert')).toHaveTextContent('ممكن تكون فاتورة مكررة')
     expect(screen.getAllByText('مش متأكدين منها، راجعها')).toHaveLength(1)
@@ -135,7 +135,7 @@ describe('invoices', () => {
   })
 
   it('uploads a file and shows the result', async () => {
-    api.signInAs('sara')
+    api.signInAs('accountant1')
     renderAt('/invoices?upload=1')
     const input = await screen.findByLabelText('اختار ملف')
     await userEvent.upload(input, new File(['%PDF-1.4'], 'invoice.pdf', { type: 'application/pdf' }))
@@ -148,7 +148,7 @@ describe('invoices', () => {
 
 describe('bank file', () => {
   it('downloads the CSV for an accountant', async () => {
-    api.signInAs('sara')
+    api.signInAs('accountant1')
     renderAt('/payments')
     await userEvent.click(await screen.findByRole('button', { name: 'ملف البنك: المدفوع' }))
     expect(await screen.findByText(/securefin-paid-test.csv/)).toBeInTheDocument()
@@ -157,7 +157,7 @@ describe('bank file', () => {
   it('is not offered to a viewer', async () => {
     api.signInAs('viewer')
     renderAt('/payments')
-    await screen.findByText('Nile Paper')
+    await screen.findByText('Safwa Stationery')
     expect(screen.queryByRole('button', { name: 'ملف البنك: المدفوع' })).not.toBeInTheDocument()
   })
 })
@@ -170,7 +170,7 @@ describe('bank account change', () => {
 
   it('keeps confirm locked during the hold even when every check is done', async () => {
     vi.useFakeTimers({ now: new Date('2026-11-03T12:00:00Z'), shouldAdvanceTime: true })
-    api.signInAs('mona')
+    api.signInAs('approver')
     renderAt('/vendors/2/bank-change')
     const confirm = await screen.findByRole('button', { name: 'تأكيد الحساب الجديد' })
     await tickAllChecks()
@@ -179,7 +179,7 @@ describe('bank account change', () => {
 
   it('confirms after the hold once every check is done', async () => {
     vi.useFakeTimers({ now: new Date('2026-11-05T12:00:00Z'), shouldAdvanceTime: true })
-    api.signInAs('mona')
+    api.signInAs('approver')
     renderAt('/vendors/2/bank-change')
     const confirm = await screen.findByRole('button', { name: 'تأكيد الحساب الجديد' })
     expect(confirm).toBeDisabled()
@@ -195,7 +195,7 @@ describe('bank account change', () => {
 
 describe('settings and audit', () => {
   it('lets the admin invite a user and shows the temporary password once', async () => {
-    api.signInAs('karim')
+    api.signInAs('admin')
     renderAt('/settings')
     await userEvent.type(await screen.findByLabelText('الاسم', { selector: '#inv-name' }), 'Hala')
     await userEvent.type(screen.getByLabelText('البريد', { selector: '#inv-email' }), 'hala@example.com')
@@ -204,7 +204,7 @@ describe('settings and audit', () => {
   })
 
   it('shows the audit chain status and entries', async () => {
-    api.signInAs('mona')
+    api.signInAs('approver')
     renderAt('/audit')
     expect(await screen.findByText('السلسلة سليمة · 2 قيد')).toBeInTheDocument()
     expect(screen.getAllByText('تصدير ملف البنك').length).toBeGreaterThan(0)

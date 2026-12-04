@@ -1,4 +1,4 @@
-# Service owner: M2 (Yossra). Container setup: M4 (Ziad). Only this file defines the 'extractor' container.
+# Only this file defines the 'extractor' container.
 services:
   extractor:
     build:
@@ -12,4 +12,4 @@ services:
       retries: 3
       start_period: 90s
     ports:
-      - "8004:8000"
+      - "127.0.0.1:8004:8000"  # this machine only

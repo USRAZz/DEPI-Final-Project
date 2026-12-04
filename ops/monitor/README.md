@@ -1,4 +1,4 @@
-# Monitoring (owner: M4 Ziad)
+# Monitoring
 
 Three layers, from cheapest to most complete. None of them can change a payment decision: if monitoring is down,
 payments are still held or blocked correctly; only the warning is missing.

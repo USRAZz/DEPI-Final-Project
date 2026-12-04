@@ -59,6 +59,9 @@ class PaymentRequestInfo(BaseModel):
     bank_account_id: int | None = None
     bank_account_status: BankAccountStatus | None = None
     bank_account_hold_until: datetime | None = None
+    # The risk score stored when the request was made (0-100). None = it could not be scored: the gateway then asks
+    # for two approvers, like a high score (fail closed).
+    risk_score: float | None = Field(default=None, ge=0, le=100)
 
 
 class ApprovalResult(BaseModel):

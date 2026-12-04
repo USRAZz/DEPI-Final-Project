@@ -1,4 +1,4 @@
-# Operations (owner: M4 Ziad)
+# Operations
 
 ## Backups and restore
 

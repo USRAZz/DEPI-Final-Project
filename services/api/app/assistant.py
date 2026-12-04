@@ -1,4 +1,4 @@
-"""What the assistant needs from the api (services/agent, Yousra).
+"""What the assistant needs from the api (services/agent).
 
 Read endpoints for the agent's tools, called with the user's own identity (the agent forwards it), so the user's
 company and role always apply:

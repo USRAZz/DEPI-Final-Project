@@ -107,11 +107,14 @@ def _match_vendor(store: DataStore, company_id: int, name: str | None) -> int | 
     wanted = _norm(name)
     if not wanted:
         return None
-    for vendor in store.company_vendors(company_id):
-        have = _norm(vendor.name)
-        if have == wanted or (len(have) >= 4 and have in wanted) or (len(wanted) >= 4 and wanted in have):
-            return vendor.id
-    return None
+    vendors = store.company_vendors(company_id)
+    exact = [v.id for v in vendors if _norm(v.name) == wanted]
+    if exact:
+        return exact[0]
+    partial = [v.id for v in vendors
+               if (len(have := _norm(v.name)) >= 4 and have in wanted) or (len(wanted) >= 4 and wanted in have)]
+    # "Nile" fits both "Nile Trading" and "Nile Supplies": guessing could pay the wrong vendor, so a person picks
+    return partial[0] if len(partial) == 1 else None
 
 
 _CONTENT_TYPES = {".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
@@ -135,13 +138,69 @@ def upload_invoice(
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, f"allowed types: {sorted(ALLOWED)}")
     body = file.file.read(MAX_BYTES + 1)
     if len(body) > MAX_BYTES:
-        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "file larger than 10 MB")
+        raise HTTPException(413, "file larger than 10 MB")
     if not body:
         raise HTTPException(422, "the file is empty")
     if sha256 and sha256.lower() != hashlib.sha256(body).hexdigest():
         raise HTTPException(422, "sha256 does not match the file")
     invoice = ingest(store, gateway, caller, body, suffix, file.content_type)
     return _view(store, invoice)
+
+
+class Assessment(BaseModel):
+    state: InvoiceStatus
+    fields: InvoiceData | None
+    confidence: float | None
+    category: str | None
+    issues: list[str]
+    vendor_id: int | None
+    duplicate_of: int | None
+
+
+def _assess(store: DataStore, company_id: int, extracted: ExtractResponse | None, *, reimbursement: bool = False,
+            payee_vendor_id: int | None = None, exclude_id: int | None = None) -> Assessment:
+    """The extractor's answer checked against the company's data: vendor, duplicate, bank account, review gate.
+    The same rules for a new upload and for an invoice read again (ops.retry_extraction, exclude_id = itself)."""
+    issues: list[str] = []
+    fields: InvoiceData | None = None
+    if extracted is None:
+        state, issues = InvoiceStatus.NEEDS_REVIEW, ["EXTRACTOR_UNAVAILABLE"]
+        confidence, category = None, None
+    else:
+        state, fields, confidence, category = extracted.status, extracted.data, extracted.ocr_confidence, \
+            extracted.category
+        issues = list(extracted.issue_codes)
+
+    vendor_id = payee_vendor_id if reimbursement else _match_vendor(store, company_id,
+                                                                     fields.vendor if fields else None)
+    duplicate_of = None
+    if reimbursement and vendor_id is None:
+        issues.append("NO_REIMBURSEMENT_ACCOUNT")
+    elif reimbursement:
+        pass  # the shop on the receipt is not a vendor of the company: nothing to match or compare
+    elif fields is not None and vendor_id is not None:
+        earlier = store.invoice_by_number(company_id, vendor_id, fields.invoice_no, exclude_id=exclude_id)
+        if earlier is not None:
+            duplicate_of = earlier.id
+            issues.append("POSSIBLE_DUPLICATE")
+        if fields.iban:
+            verified = {a.iban for a in store.vendor_accounts(vendor_id, company_id)
+                        if a.status == BankAccountStatus.VERIFIED}
+            if verified and fields.iban.replace(" ", "").upper() not in verified:
+                issues.append("BANK_ACCOUNT_MISMATCH")
+    if fields is not None and vendor_id is None and not reimbursement:
+        issues.append("UNKNOWN_VENDOR")
+
+    issues = list(dict.fromkeys(issues))[:20]
+    if SUSPICIOUS in issues or state == InvoiceStatus.NEEDS_REVIEW:
+        state = InvoiceStatus.NEEDS_REVIEW  # hidden instructions: a person reads it first, whatever else was found
+    elif duplicate_of is not None or "BANK_ACCOUNT_MISMATCH" in issues:
+        state = InvoiceStatus.FLAGGED
+    elif state not in (InvoiceStatus.VALIDATED, InvoiceStatus.FLAGGED):
+        state = InvoiceStatus.NEEDS_REVIEW
+
+    return Assessment(state=state, fields=fields, confidence=confidence, category=category, issues=issues,
+                      vendor_id=vendor_id, duplicate_of=duplicate_of)
 
 
 def ingest(store: DataStore, gateway, caller: Uploader, body: bytes, suffix: str, content_type: str | None, *,
@@ -159,44 +218,10 @@ def ingest(store: DataStore, gateway, caller: Uploader, body: bytes, suffix: str
     from .billing import require_room
 
     require_room(store, caller.company_id, "invoices")  # 402 when the plan's monthly invoices are used up
-    extracted = _extract(body, suffix, content_type)
-    issues: list[str] = []
-    fields: InvoiceData | None = None
-    if extracted is None:
-        state, issues = InvoiceStatus.NEEDS_REVIEW, ["EXTRACTOR_UNAVAILABLE"]
-        confidence, category = None, None
-    else:
-        state, fields, confidence, category = extracted.status, extracted.data, extracted.ocr_confidence, \
-            extracted.category
-        issues = list(extracted.issue_codes)
-
-    vendor_id = payee_vendor_id if reimbursement else _match_vendor(store, caller.company_id,
-                                                                     fields.vendor if fields else None)
-    duplicate_of = None
-    if reimbursement and vendor_id is None:
-        issues.append("NO_REIMBURSEMENT_ACCOUNT")
-    elif reimbursement:
-        pass  # the shop on the receipt is not a vendor of the company: nothing to match or compare
-    elif fields is not None and vendor_id is not None:
-        earlier = store.invoice_by_number(caller.company_id, vendor_id, fields.invoice_no)
-        if earlier is not None:
-            duplicate_of = earlier.id
-            issues.append("POSSIBLE_DUPLICATE")
-        if fields.iban:
-            verified = {a.iban for a in store.vendor_accounts(vendor_id, caller.company_id)
-                        if a.status == BankAccountStatus.VERIFIED}
-            if verified and fields.iban.replace(" ", "").upper() not in verified:
-                issues.append("BANK_ACCOUNT_MISMATCH")
-    if fields is not None and vendor_id is None and not reimbursement:
-        issues.append("UNKNOWN_VENDOR")
-
-    issues = list(dict.fromkeys(issues))[:20]
-    if SUSPICIOUS in issues or state == InvoiceStatus.NEEDS_REVIEW:
-        state = InvoiceStatus.NEEDS_REVIEW  # hidden instructions: a person reads it first, whatever else was found
-    elif duplicate_of is not None or "BANK_ACCOUNT_MISMATCH" in issues:
-        state = InvoiceStatus.FLAGGED
-    elif state not in (InvoiceStatus.VALIDATED, InvoiceStatus.FLAGGED):
-        state = InvoiceStatus.NEEDS_REVIEW
+    a = _assess(store, caller.company_id, _extract(body, suffix, content_type), reimbursement=reimbursement,
+                payee_vendor_id=payee_vendor_id)
+    state, fields, confidence, category = a.state, a.fields, a.confidence, a.category
+    issues, vendor_id, duplicate_of = a.issues, a.vendor_id, a.duplicate_of
 
     try:
         invoice = store.add_invoice(
@@ -311,17 +336,48 @@ def review_invoice(invoice_id: int, body: ReviewIn, user: FinanceDep, store: Sto
                                 ["vendor, invoice number, date and amount are needed before validating"])
         if body.action == "not_duplicate":
             changes["duplicate_of"] = None
-        elif invoice.duplicate_of and "duplicate_of" not in changes:
-            raise HTTPException(status.HTTP_409_CONFLICT,
-                                ["this invoice looks like a duplicate: confirm it is not, or reject it"])
+        else:
+            # the vendor or the invoice number may have been set or corrected here: check for a duplicate again
+            earlier = store.invoice_by_number(user.company_id, target_vendor, target_fields.invoice_no,
+                                              exclude_id=invoice.id)
+            duplicate_of = invoice.duplicate_of or (earlier.id if earlier else None)
+            if duplicate_of:
+                if not invoice.duplicate_of:
+                    store.update_invoice(invoice.id, duplicate_of=duplicate_of, status=InvoiceStatus.FLAGGED,
+                                         extraction_issues=list(dict.fromkeys(
+                                             [*invoice.extraction_issues, "POSSIBLE_DUPLICATE"])))
+                raise HTTPException(status.HTTP_409_CONFLICT,
+                                    [f"this invoice looks like a duplicate of invoice {duplicate_of}: "
+                                     "confirm it is not, or reject it"])
         changes["status"] = InvoiceStatus.VALIDATED
         # read and confirmed by a person: the "could not be read" notes no longer apply
         cleared = {"UNKNOWN_VENDOR", "LLM_UNAVAILABLE", "EXTRACTOR_UNAVAILABLE", "OCR_FAILED",
                    "EXTRACTION_FAILED"} |({"POSSIBLE_DUPLICATE"} if body.action == "not_duplicate" else set())
         changes["extraction_issues"] = [c for c in invoice.extraction_issues if c not in cleared]
-    updated = store.update_invoice(invoice.id, **{k: (v.model_dump() if isinstance(v, BaseModel) else v)
-                                                  for k, v in changes.items()})
+    # recorded before the change, and required: no review without its audit entry (fail closed)
     record_event(gateway, user, "invoice_review", body.action,
                  {"invoice_id": invoice.id, "action": body.action, "from": invoice.status.value,
-                  "to": updated.status.value})
+                  "to": changes["status"].value, **_review_diff(invoice, changes)}, required=True)
+    updated = store.update_invoice(invoice.id, **{k: (v.model_dump() if isinstance(v, BaseModel) else v)
+                                                  for k, v in changes.items()})
     return _view(store, updated)
+
+
+_AUDITED_FIELDS = ("vendor", "invoice_no", "date", "amount", "currency")
+
+
+def _review_diff(invoice: Invoice, changes: dict) -> dict:
+    """Old and new value of every field a person changed (never the IBAN, which review cannot change anyway)."""
+    diff: dict = {}
+    if "vendor_id" in changes and changes["vendor_id"] != invoice.vendor_id:
+        diff["vendor_id"] = {"old": invoice.vendor_id, "new": changes["vendor_id"]}
+    new = changes.get("fields")
+    if new is not None:
+        old = invoice.fields
+        for name in _AUDITED_FIELDS:
+            before = getattr(old, name, None) if old else None
+            after = getattr(new, name, None)
+            if before != after:
+                diff[name] = {"old": None if before is None else str(before),
+                              "new": None if after is None else str(after)}
+    return {"changed": diff} if diff else {}

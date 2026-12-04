@@ -1,4 +1,4 @@
-// Owner: Karim (Beta). Plan & billing: the company's plan, this month's usage against its limits, and the plans.
+// Plan & billing (Beta): the company's plan, this month's usage against its limits, and the plans.
 import { chooseBillingPlan, getBilling } from '../../api/client'
 import type { BillingPlan } from '../../api/types'
 import { useLanguage, useT } from '../../app/i18n'

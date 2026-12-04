@@ -1,5 +1,4 @@
 # SecureFin gateway: default policy values
-# Owner: Anan Alaa. Changes only by reviewed PR; others propose via issues.
 #
 # These are ASSUMPTIONS, not interview results. The project is an internship /
 # graduation project with no real client company, so the values follow common
@@ -22,7 +21,7 @@ bank_details:
   confirmer_roles: [approver, admin]  # may confirm or reject a held account, never the person who proposed it
 
 risk:
-  hold_score: 70                      # risk score is 0-100 (RiskScore); at or above -> PENDING_APPROVAL
+  hold_score: 70                      # risk score is 0-100 (RiskScore); at or above -> two approvers
   on_risk_service_unavailable: hold   # RISK_UNAVAILABLE -> PENDING_APPROVAL (or 'block')
 
 gateway:

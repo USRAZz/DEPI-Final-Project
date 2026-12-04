@@ -160,11 +160,17 @@ def handle_chat(req: ChatRequest, ctx: Context, *, router_llm=None, agent_llm=No
                        tokens=result.tokens, steps=result.steps, model_answer=result.answer)
 
 
+MIN_TOKEN_CHARS = 32
+
+
 def require_caller(x_service_token: Annotated[str | None, Header()] = None) -> None:
-    """The agent trusts X-User-Id / X-User-Role, so only the api may call it: when AGENT_SERVICE_TOKEN is set, the
-    caller must send it. Unset = local development (the agent's port is bound to this machine in compose)."""
+    """The agent trusts X-User-Id / X-User-Role, so only the api may call it, with AGENT_SERVICE_TOKEN in
+    X-Service-Token. Fails closed like the gateway: token not configured (unset, shorter than 32 characters or still
+    the change-me placeholder) -> 503 for everyone; wrong or missing -> 401."""
     expected = os.getenv("AGENT_SERVICE_TOKEN", "")
-    if expected and not (x_service_token and hmac.compare_digest(x_service_token.encode(), expected.encode())):
+    if len(expected) < MIN_TOKEN_CHARS or expected.startswith("change-me"):
+        raise HTTPException(status_code=503, detail="service authentication is not configured")
+    if not (x_service_token and hmac.compare_digest(x_service_token.encode(), expected.encode())):
         raise HTTPException(status_code=401, detail="service token required")
 
 

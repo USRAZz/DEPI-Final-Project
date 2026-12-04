@@ -1,4 +1,4 @@
-// Owner: Karim. POST /api/reports: the api checks the session and forwards to services/agent /v1/reports
+// POST /api/reports: the api checks the session and forwards to services/agent /v1/reports
 // (pattern ④ orchestrator-workers + evaluator-optimizer). Shapes = securefin_contracts Report.
 import { identityHeaders, type Caller } from '../agent-chat/chatApi'
 

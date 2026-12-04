@@ -5,7 +5,7 @@ import pytest
 from app.tools import ApiBackend, Context, ToolRegistry
 from fastapi.testclient import TestClient
 
-INVOICES = [{"id": 412, "vendor_id": 1, "vendor_name": "Nile Paper", "invoice_number": "INV-2026-0412",
+INVOICES = [{"id": 412, "vendor_id": 1, "vendor_name": "Safwa Stationery", "invoice_number": "SF-1037",
              "invoice_date": "2026-10-28", "total_amount": 15400.0, "currency": "EGP", "status": "FLAGGED",
              "category": "materials", "extraction_issues": [], "duplicate_of": 371}]
 RISK = {"invoice_id": 412, "scored": True, "score": 72, "level": "high", "rule_hits": ["DUPLICATE_INVOICE"]}
@@ -70,11 +70,28 @@ def test_an_unscored_invoice_from_the_api_is_not_an_alert(api, monkeypatch):
     assert build_alerts(calls, api, Context(), "en") == []
 
 
-def test_agent_needs_the_service_token_when_one_is_configured(monkeypatch):
-    monkeypatch.setenv("AGENT_SERVICE_TOKEN", "agent-secret")
+AGENT_PATHS = [("/v1/chat", {"message": "hi"}), ("/v1/reports", {"request": "x"}),
+               ("/v1/explain", {"risk": {"score": 0, "level": "low"}})]
+
+
+def test_agent_needs_the_service_token(monkeypatch):
+    main.app.dependency_overrides.pop(main.require_caller, None)
+    monkeypatch.setenv("AGENT_SERVICE_TOKEN", "a" * 40)
     client = TestClient(main.app)
-    for path, body in [("/v1/chat", {"message": "hi"}), ("/v1/reports", {"request": "x"}),
-                       ("/v1/explain", {"risk": {"score": 0, "level": "low"}})]:
+    for path, body in AGENT_PATHS:
         assert client.post(path, json=body).status_code == 401
         assert client.post(path, json=body, headers={"X-Service-Token": "wrong"}).status_code == 401
     assert client.get("/health").status_code == 200
+
+
+@pytest.mark.parametrize("configured", [None, "", "short", "change-me-agent-0000000000000000000000000"])
+def test_agent_refuses_everything_without_a_real_token(monkeypatch, configured):
+    """Fails closed: the agent trusts X-User-Id, so an unconfigured token must not mean 'anyone may call'."""
+    main.app.dependency_overrides.pop(main.require_caller, None)
+    if configured is None:
+        monkeypatch.delenv("AGENT_SERVICE_TOKEN", raising=False)
+    else:
+        monkeypatch.setenv("AGENT_SERVICE_TOKEN", configured)
+    client = TestClient(main.app)
+    for path, body in AGENT_PATHS:
+        assert client.post(path, json=body, headers={"X-Service-Token": configured or ""}).status_code == 503

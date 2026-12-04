@@ -1,4 +1,4 @@
-"""Backup and restore drill against a real PostgreSQL (owner: M4 Ziad).
+"""Backup and restore drill against a real PostgreSQL.
 
 Skipped unless TEST_DATABASE_URL (a superuser on a throwaway server) is set and pg_dump/pg_restore/psql are on
 PATH. Builds a database owned by a non-superuser (as on Neon), migrates and seeds it, writes hash-chained audit

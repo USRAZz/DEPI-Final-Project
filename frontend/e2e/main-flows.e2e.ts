@@ -19,7 +19,7 @@ async function signIn(page: Page, email: string, lang: 'ar' | 'en' = 'ar') {
 }
 
 test('Arabic is right-to-left and English left-to-right, switched from the top bar', async ({ page }) => {
-  await signIn(page, 'karim@example.com')
+  await signIn(page, 'admin@example.com')
   // after sign-in the user's saved language applies; switch both ways from whichever it is
   const toArabic = page.getByRole('button', { name: 'العربية' })
   if (await toArabic.isVisible()) await toArabic.click()
@@ -32,7 +32,7 @@ test('Arabic is right-to-left and English left-to-right, switched from the top b
 
 test('a wrong password is refused', async ({ page }) => {
   await page.goto('/login')
-  await page.getByLabel('البريد الإلكتروني').fill('sara@example.com')
+  await page.getByLabel('البريد الإلكتروني').fill('accountant1@example.com')
   await page.getByLabel('كلمة السر').fill('not-the-password')
   await page.getByRole('button', { name: 'دخول', exact: true }).click()
   await expect(page.getByRole('alert')).toBeVisible()
@@ -40,7 +40,7 @@ test('a wrong password is refused', async ({ page }) => {
 })
 
 test('the accountant sees the invoices and an invoice shows its image', async ({ page }) => {
-  await signIn(page, 'sara@example.com', 'en')
+  await signIn(page, 'accountant1@example.com', 'en')
   await page.goto('/invoices')
   await expect(page.getByRole('button', { name: 'Upload invoice' })).toBeVisible()
   await expect(page.locator('table tbody tr').first()).toBeVisible()
@@ -58,13 +58,13 @@ test('a viewer can read but not upload, and the approvals page is not theirs', a
 })
 
 test('the approver sees the approvals queue', async ({ page }) => {
-  await signIn(page, 'mona@example.com')
+  await signIn(page, 'approver@example.com')
   await page.goto('/approvals')
   await expect(page.getByRole('heading', { name: 'الموافقات' })).toBeVisible()
 })
 
 test('every employee has My expenses; the admin has Plan & billing', async ({ page }) => {
-  await signIn(page, 'karim@example.com', 'en')
+  await signIn(page, 'admin@example.com', 'en')
   await page.goto('/expenses')
   await expect(page.getByRole('heading', { name: 'My expenses' })).toBeVisible()
   await expect(page.getByLabel('Receipt photo or PDF')).toBeVisible()
@@ -74,7 +74,7 @@ test('every employee has My expenses; the admin has Plan & billing', async ({ pa
 })
 
 test('the assistant page opens in both languages', async ({ page }) => {
-  await signIn(page, 'sara@example.com', 'en')
+  await signIn(page, 'accountant1@example.com', 'en')
   await page.goto('/assistant')
   await expect(page.getByRole('heading', { name: 'Assistant' })).toBeVisible()
   await expect(page.getByRole('textbox').first()).toBeVisible()
@@ -84,7 +84,7 @@ test.describe('flows that store data', () => {
   test.skip(!WRITE, 'set E2E_WRITE=1 to run the tests that add invoices')
 
   test('an ETA e-invoice is imported through the upload box', async ({ page }) => {
-    await signIn(page, 'sara@example.com', 'en')
+    await signIn(page, 'accountant1@example.com', 'en')
     await page.goto('/invoices?upload=1')
     const number = `E2E-${Date.now()}`
     const doc = JSON.parse(readFileSync(join(HERE, 'eta-sample.json'), 'utf-8'))

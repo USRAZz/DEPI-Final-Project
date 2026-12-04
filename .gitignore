@@ -30,6 +30,8 @@ id_rsa*
 # Allow only reviewed, synthetic invoice PDFs needed as shared test fixtures.
 # Keep real invoices and unreviewed document samples outside Git.
 !tests/fixtures/synthetic/**/*.pdf
+# The same synthetic invoices rendered for the demo data (data/scripts/generate_demo_invoices.py).
+!services/api/app/demo_invoices/*.pdf
 
 # Python caches, virtual environments, and test output.
 __pycache__/

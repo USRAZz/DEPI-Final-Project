@@ -3,7 +3,7 @@ from decimal import Decimal
 import pytest
 from app.main import create_app
 from app.risk_features import compute_risk_features
-from app.store import ACC_EGPACK_NEW, EGPACK, INV_0412, NILE, seeded_store
+from app.store import ACC_NOUR_NEW, ACC_NOUR_OLD, INV_0412, NOUR, SAFWA, seeded_store
 from fastapi.testclient import TestClient
 from securefin_contracts import BankAccountStatus
 
@@ -40,8 +40,8 @@ def test_endpoint_returns_features_with_token(client):
         "duplicate_detected": True,          # sample invoice 412 duplicates 371
         "invoice_total_mismatch": False,
         "ocr_confidence": 0.72,              # lowest field confidence (iban)
-        "invoice_total_egp": "15400.00",
-        "bank_account_mismatch": False,      # invoice IBAN equals Nile Paper's verified account
+        "invoice_total_egp": "7047.48",
+        "bank_account_mismatch": False,      # invoice IBAN equals Safwa Stationery's verified account
         "vendor_change_pending": False,
     }
 
@@ -78,12 +78,13 @@ def test_total_mismatch_comes_from_extractor_issue_codes(store):
 
 
 def test_iban_different_from_verified_account_is_a_mismatch(store):
-    edit_fields(store, iban="EG430019000500000000263180009")  # another vendor's account
+    edit_fields(store, iban=store.bank_accounts[ACC_NOUR_OLD].iban)  # another vendor's account
     assert compute_risk_features(store, store.invoices[INV_0412]).bank_account_mismatch is True
 
 
 def test_stored_iban_with_spaces_still_matches(store):
-    spaced = "EG38 0019 0005 0000 0000 2631 8000 2"
+    iban = store.bank_accounts[1].iban
+    spaced = " ".join(iban[i:i + 4] for i in range(0, len(iban), 4))
     store.bank_accounts[1] = store.bank_accounts[1].model_construct(**{**store.bank_accounts[1].model_dump(), "iban": spaced})
     assert compute_risk_features(store, store.invoices[INV_0412]).bank_account_mismatch is False
 
@@ -94,8 +95,8 @@ def test_no_iban_on_invoice_is_unknown(store):
 
 
 def test_vendor_with_account_on_hold_is_pending(store):
-    edit_invoice(store, vendor_id=EGPACK)
-    assert store.bank_accounts[ACC_EGPACK_NEW].status == BankAccountStatus.ON_HOLD
+    edit_invoice(store, vendor_id=NOUR)
+    assert store.bank_accounts[ACC_NOUR_NEW].status == BankAccountStatus.ON_HOLD
     assert compute_risk_features(store, store.invoices[INV_0412]).vendor_change_pending is True
 
 
@@ -110,11 +111,11 @@ def test_foreign_currency_amount_is_unknown(store):
 
 
 def test_invoice_without_extracted_fields(store):
-    edit_invoice(store, fields=None, vendor_id=NILE)
+    edit_invoice(store, fields=None, vendor_id=SAFWA)
     f = compute_risk_features(store, store.invoices[INV_0412])
     assert f.invoice_total_mismatch is None and f.bank_account_mismatch is None and f.invoice_total_egp is None
     assert f.ocr_confidence is None
 
 
 def test_amount_stays_decimal(store):
-    assert compute_risk_features(store, store.invoices[INV_0412]).invoice_total_egp == Decimal("15400.00")
+    assert compute_risk_features(store, store.invoices[INV_0412]).invoice_total_egp == Decimal("7047.48")

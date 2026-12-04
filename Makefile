@@ -19,5 +19,5 @@ test-%:        ## make test-gateway
 	cd services/$* && pytest -q
 lint:
 	ruff check contracts services eval
-eval:          ## ASR experiment: gateway off vs on (owner: M4 Ziad)
+eval:          ## ASR experiment: gateway off vs on
 	python eval/run_asr.py

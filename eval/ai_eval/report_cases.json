@@ -1,5 +1,5 @@
 {
-  "about": "Report writer evaluation (pattern ④, owner: Yousra). Data = MockBackend; 'today' is fixed so the periods are stable. quality_in = accepted Report.quality values; sections_include = keys the orchestrator must choose; facts = exact numbers computed by code; forbid = regexes that must not appear in the Markdown.",
+  "about": "Report writer evaluation (pattern ④). Data = MockBackend; 'today' is fixed so the periods are stable. quality_in = accepted Report.quality values; sections_include = keys the orchestrator must choose; facts = exact numbers computed by code; forbid = regexes that must not appear in the Markdown.",
   "today": "2026-11-27",
   "cases": [
     {"id": "RP-001", "kind": "quality", "request": "تقرير مصروفات شهر أكتوبر 2026",

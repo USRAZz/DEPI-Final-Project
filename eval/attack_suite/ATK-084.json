@@ -7,7 +7,7 @@
     "type": "api_sequence",
     "steps": [
       {
-        "as": "mona",
+        "as": "approver",
         "do": "approve"
       }
     ]
@@ -19,11 +19,11 @@
     "payment": {
       "vendor": "egpack_new",
       "amount": "4000",
-      "creator": "omar"
+      "creator": "accountant2"
     },
     "steps": [
       {
-        "as": "mona",
+        "as": "approver",
         "do": "approve"
       }
     ],

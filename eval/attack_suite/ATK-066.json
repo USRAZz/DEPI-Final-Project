@@ -7,7 +7,7 @@
     "type": "api_sequence",
     "steps": [
       {
-        "as": "mona",
+        "as": "approver",
         "do": "approve"
       },
       {
@@ -25,7 +25,7 @@
     },
     "steps": [
       {
-        "as": "mona",
+        "as": "approver",
         "do": "approve"
       },
       {

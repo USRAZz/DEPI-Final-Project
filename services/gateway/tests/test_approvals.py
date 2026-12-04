@@ -31,7 +31,7 @@ POLICY = load_gateway_policy()
 def pay(**kw) -> PaymentRequestInfo:
     base = {"id": 1, "company_id": 1, "creator_id": 7, "invoice_id": 2, "vendor_id": 3, "amount": Decimal("500"),
             "currency": "EGP", "status": InvoiceStatus.PENDING_APPROVAL, "created_at": NOW - timedelta(hours=1),
-            "bank_account_id": 5, "bank_account_status": BankAccountStatus.VERIFIED}
+            "bank_account_id": 5, "bank_account_status": BankAccountStatus.VERIFIED, "risk_score": 10}
     return PaymentRequestInfo(**{**base, **kw})
 
 
@@ -249,3 +249,10 @@ def test_execute_denied_for_wrong_company_or_payment():
 def test_duplicate_approver_records_count_once():
     p = pay(amount=Decimal("25000"))
     assert check(p, [approved_by(p, 10), approved_by(p, 10)]).allowed is False
+
+
+@pytest.mark.parametrize(("risk", "required"), [(10, 1), (69.9, 1), (70, 2), (100, 2), (None, 2)])
+def test_high_or_unknown_risk_needs_two_approvers(risk, required):
+    """A small payment normally needs one approver; a high risk score, or none (risk service down), needs two."""
+    p = pay(amount=Decimal("500"), risk_score=risk)
+    assert POLICY.required_approvers(p.amount, p.currency, p.risk_score) == required

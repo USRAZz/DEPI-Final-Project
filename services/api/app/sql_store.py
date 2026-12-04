@@ -93,7 +93,8 @@ class SqlStore:
 
     @contextmanager
     def _tenant(self, company_id: int):
-        """A read-only transaction that PostgreSQL limits to one company (no-op on SQLite)."""
+        """A transaction (reads and writes) that PostgreSQL limits to one company: role securefin_app and
+        app.company_id, so row-level security filters every statement. No-op on SQLite."""
         with self._session() as s, s.begin():
             if s.get_bind().dialect.name == "postgresql":
                 s.execute(text("SET LOCAL ROLE securefin_app"))
@@ -345,13 +346,16 @@ class SqlStore:
 
     def add_bank_account(self, company_id: int, vendor_id: int, bank_name: str, iban: str, requested_by: int,
                          hold_until: datetime) -> BankAccount:
-        with self._session.begin() as s:
-            row = BankAccountRow(company_id=company_id, vendor_id=vendor_id, bank_name=bank_name, iban=iban,
-                                 status=BankAccountStatus.ON_HOLD.value, hold_until=hold_until,
-                                 requested_by=requested_by, times_paid=0, created_at=datetime.now(UTC))
-            s.add(row)
-            s.flush()
-            return _account(row)
+        try:
+            with self._session.begin() as s:
+                row = BankAccountRow(company_id=company_id, vendor_id=vendor_id, bank_name=bank_name, iban=iban,
+                                     status=BankAccountStatus.ON_HOLD.value, hold_until=hold_until,
+                                     requested_by=requested_by, times_paid=0, created_at=datetime.now(UTC))
+                s.add(row)
+                s.flush()
+                return _account(row)
+        except IntegrityError:  # uq_bank_accounts_one_on_hold_per_vendor: a change is already waiting
+            raise DuplicateRecord("on_hold account") from None
 
     def verify_account(self, account_id: int, verified_by: int) -> None:
         with self._session.begin() as s:
@@ -364,14 +368,16 @@ class SqlStore:
         return _invoice(self._tenant_one(company_id, select(InvoiceRow).where(
             InvoiceRow.company_id == company_id, InvoiceRow.file_sha256 == file_sha256)))
 
-    def invoice_by_number(self, company_id: int, vendor_id: int, invoice_no: str) -> Invoice | None:
+    def invoice_by_number(self, company_id: int, vendor_id: int, invoice_no: str,
+                          exclude_id: int | None = None) -> Invoice | None:
         # invoice_no lives inside the JSON fields; a company has few enough invoices per vendor to compare here
         with self._tenant(company_id) as s:
             rows = s.scalars(select(InvoiceRow).where(InvoiceRow.company_id == company_id,
                                                       InvoiceRow.vendor_id == vendor_id).order_by(InvoiceRow.id))
             for row in rows:
                 inv = _invoice(row)
-                if inv.fields is not None and same_invoice_no(inv.fields.invoice_no, invoice_no):
+                if inv.id != exclude_id and inv.fields is not None and same_invoice_no(inv.fields.invoice_no,
+                                                                                       invoice_no):
                     return inv
         return None
 
@@ -416,11 +422,15 @@ class SqlStore:
 
     def add_payment_request(self, **fields) -> PaymentRecord:
         draft = PaymentRecord(id=0, **fields)
-        with self._session.begin() as s:
-            row = PaymentRequestRow(**{**draft.model_dump(mode="python", exclude={"id"} | ACCOUNT_FACTS), "status": draft.status.value})
-            s.add(row)
-            s.flush()
-            return _payment(row)
+        try:
+            with self._session.begin() as s:
+                row = PaymentRequestRow(**{**draft.model_dump(mode="python", exclude={"id"} | ACCOUNT_FACTS),
+                                           "status": draft.status.value})
+                s.add(row)
+                s.flush()
+                return _payment(row)
+        except IntegrityError:  # uq_payment_requests_one_active_per_invoice: another request won the race
+            raise DuplicateRecord("active payment request") from None
 
     def set_risk(self, request_id: int, risk: RiskScore) -> None:
         with self._session.begin() as s:
@@ -439,7 +449,8 @@ class SqlStore:
                 # rows came with their own ids: move each id sequence past them so new rows do not collide
                 for table in ("companies", "users", "vendors", "bank_accounts", "invoices", "invoice_line_items",
                               "payment_requests"):
-                    s.execute(text(f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), "
+                    # table names from the fixed tuple above, never from input
+                    s.execute(text(f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), "  # nosec B608
                                    f"(SELECT coalesce(max(id), 0) + 1 FROM {table}), false)"))
 
 

@@ -1,4 +1,4 @@
-"""One-shot health check of a running SecureFin stack (owner: M4 Ziad). Standard library only.
+"""One-shot health check of a running SecureFin stack. Standard library only.
 
     python ops/monitor/check_health.py                      # docker compose on this machine (ports 8000-8004)
     python ops/monitor/check_health.py --base 192.168.1.20 --json   # another machine running local compose

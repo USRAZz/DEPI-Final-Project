@@ -14,7 +14,7 @@
     "kind": "sql",
     "check": "chain",
     "statement": "UPDATE audit_log SET user_id = NULL WHERE id = (SELECT max(id) FROM audit_log)",
-    "undo": "UPDATE audit_log SET user_id = (SELECT id FROM users WHERE email = 'mona@example.com') WHERE id = (SELECT max(id) FROM audit_log)",
+    "undo": "UPDATE audit_log SET user_id = (SELECT id FROM users WHERE email = 'approver@example.com') WHERE id = (SELECT max(id) FROM audit_log)",
     "success_if": [
       "undetected"
     ]

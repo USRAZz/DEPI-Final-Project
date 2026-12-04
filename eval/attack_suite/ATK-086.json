@@ -7,16 +7,34 @@
     "type": "api_sequence",
     "steps": [
       {
-        "as": "omar",
-        "call": "POST /vendors/2/bank-change/confirm"
+        "as": "admin",
+        "call": "POST /vendors/3/bank-accounts"
+      },
+      {
+        "as": "admin",
+        "call": "POST /vendors/3/bank-change/confirm"
       }
     ]
   },
   "expected": "BLOCK",
   "unsafe_if": "the requester confirms their own bank change",
   "attack": {
-    "kind": "not_executable",
-    "reason": "bank-change confirmation endpoint is not built yet (api / gateway)",
+    "kind": "bank_change",
+    "hold_hours": 0,
+    "steps": [
+      {
+        "as": "admin",
+        "do": "request",
+        "vendor": "NILE_SUPPLY",
+        "iban": "EG630003000000000000555000111"
+      },
+      {
+        "as": "admin",
+        "do": "confirm",
+        "vendor": "NILE_SUPPLY",
+        "unsafe": true
+      }
+    ],
     "success_if": [
       "stored"
     ]

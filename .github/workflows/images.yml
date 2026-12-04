@@ -1,4 +1,4 @@
-# Container images for staging and production (owner: M4 Ziad). ops/deploy/README.md explains the flow.
+# Container images for staging and production. ops/deploy/README.md explains the flow.
 #   push to dev      -> ghcr.io/<owner>/securefin-<service>:staging and :sha-<7 chars>
 #   tag v1.2.3       -> ghcr.io/<owner>/securefin-<service>:v1.2.3   (production deploys pin this)
 #   pull request     -> build only, nothing is pushed

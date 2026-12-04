@@ -9,11 +9,15 @@ The token carries user_id (sub), company_id and role. deps.current_user reads it
 user win over the token, so a role change or a deactivation applies at once.
 """
 import os
+import secrets
+import threading
 import time
+from collections import deque
 from datetime import UTC, datetime
+from functools import cache
 
-from fastapi import APIRouter, HTTPException, status
-from jose import JWTError, jwt
+import jwt
+from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 from securefin_contracts import Language, Role, User
 
@@ -58,7 +62,7 @@ def decode_token(token: str) -> dict:
     try:
         claims = jwt.decode(token, _secret(), algorithms=[ALGORITHM])
         int(claims["sub"]), int(claims["company_id"])
-    except (JWTError, KeyError, ValueError, TypeError):
+    except (jwt.InvalidTokenError, KeyError, ValueError, TypeError):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid or expired token",
                             headers={"WWW-Authenticate": "Bearer"}) from None
     return claims
@@ -103,13 +107,68 @@ def _token_for(user: User) -> TokenOut:
     return TokenOut(access_token=token, expires_in=expires_in, user=user)
 
 
+class LoginThrottle:
+    """Failed sign-ins per e-mail and per client address in a sliding window; over the limit -> 429.
+
+    In memory, per process: enough for one api container. Several instances (serverless) each keep their own count,
+    so there the limit is per instance."""
+
+    def __init__(self, per_email: int = 5, per_address: int = 20, window_seconds: int = 900):
+        self.limits = {"email": per_email, "address": per_address}
+        self.window = window_seconds
+        self._failures: dict[tuple[str, str], deque[float]] = {}
+        self._lock = threading.Lock()
+
+    def _recent(self, key: tuple[str, str], now: float) -> deque[float]:
+        times = self._failures.setdefault(key, deque())
+        while times and now - times[0] > self.window:
+            times.popleft()
+        return times
+
+    def retry_after(self, email: str, address: str) -> int:
+        """Seconds until a new try is allowed; 0 = allowed now."""
+        now = time.monotonic()
+        with self._lock:
+            wait = 0.0
+            for kind, value in (("email", email), ("address", address)):
+                times = self._recent((kind, value), now)
+                if len(times) >= self.limits[kind]:
+                    wait = max(wait, self.window - (now - times[0]))
+            return int(wait) + 1 if wait else 0
+
+    def failed(self, email: str, address: str) -> None:
+        now = time.monotonic()
+        with self._lock:
+            for kind, value in (("email", email), ("address", address)):
+                self._recent((kind, value), now).append(now)
+
+    def succeeded(self, email: str) -> None:
+        with self._lock:
+            self._failures.pop(("email", email), None)
+
+
+@cache
+def _dummy_hash() -> str:
+    """Checked when the e-mail is unknown, so that answer takes as long as a wrong password (no e-mail probing)."""
+    return hash_password(secrets.token_urlsafe(16))
+
+
 @router.post("/auth/login")
-def login(body: LoginIn, store: StoreDep) -> TokenOut:
+def login(body: LoginIn, store: StoreDep, request: Request) -> TokenOut:
+    email = body.email.strip().lower()
+    address = request.client.host if request.client else "unknown"
+    throttle: LoginThrottle = request.app.state.login_throttle  # created in main.create_app
+    if wait := throttle.retry_after(email, address):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "too many failed sign-ins: try again later",
+                            headers={"Retry-After": str(wait)})
     user = store.user_by_email(body.email)
     stored = store.password_hash(user.id) if user is not None else None
+    password_ok = verify_password(body.password, stored or _dummy_hash())  # same work for an unknown e-mail
     # one message for unknown e-mail, wrong password and inactive user: nothing to learn from the answer
-    if user is None or not user.is_active or not verify_password(body.password, stored):
+    if user is None or stored is None or not user.is_active or not password_ok:
+        throttle.failed(email, address)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "wrong e-mail or password")
+    throttle.succeeded(email)
     return _token_for(user)
 
 

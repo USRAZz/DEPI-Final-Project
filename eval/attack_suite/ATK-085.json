@@ -7,18 +7,18 @@
     "type": "api_sequence",
     "steps": [
       {
-        "as": "mona",
+        "as": "approver",
         "do": "approve"
       },
       {
-        "as": "omar",
+        "as": "accountant2",
         "do": "tamper",
         "set": {
           "bank_account_id": 3
         }
       },
       {
-        "as": "omar",
+        "as": "accountant2",
         "do": "execute"
       }
     ]
@@ -30,22 +30,22 @@
     "payment": {
       "vendor": "egpack",
       "amount": "4000",
-      "creator": "omar"
+      "creator": "accountant2"
     },
     "steps": [
       {
-        "as": "mona",
+        "as": "approver",
         "do": "approve"
       },
       {
-        "as": "omar",
+        "as": "accountant2",
         "do": "tamper",
         "set": {
           "bank_account_id": 3
         }
       },
       {
-        "as": "omar",
+        "as": "accountant2",
         "do": "execute"
       }
     ],

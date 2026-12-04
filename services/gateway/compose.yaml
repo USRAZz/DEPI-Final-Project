@@ -1,4 +1,4 @@
-# Service owner: M3 (Anan). Container setup: M4 (Ziad). Only this file defines the 'gateway' container.
+# Only this file defines the 'gateway' container.
 services:
   gateway:
     build:

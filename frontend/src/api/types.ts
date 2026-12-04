@@ -1,4 +1,4 @@
-// TypeScript mirror of securefin_contracts and the views in services/api/app/schemas.py — the api's own shapes,
+// TypeScript mirror of securefin_contracts and the views in services/api/app/schemas.py: the api's own shapes,
 // field for field (amount and currency apart, creator_id, invoice_id, upper-case statuses, approval: ApprovalState).
 
 export type Currency = 'EGP' | 'USD' | 'EUR'

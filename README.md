@@ -8,26 +8,37 @@ English, an assistant answers questions and prepares payments, and every payment
 
 ## Services
 
-| Folder | What it does | Owner | Port (local) |
-|---|---|---|---|
-| `services/api` | companies, users, invoices, vendors, payment requests, approvals and execution through the gateway; the screens' backend; forwards chat and reports to the agent | Karim | 8000 |
-| `services/agent` | assistant: router, read-only agent loop, alerts with reasons, reports (orchestrator-workers + evaluator), risk explanations | Yousra | 8001 (this machine only) |
-| `services/gateway` | allow / hold / block, approvals with HMAC signatures, execute-check, audit hash chain | Anan | 8002 (this machine only) |
-| `services/risk` | rule-based risk score with reason codes | Ziad | 8003 |
-| `services/extractor` | quarantined invoice reader: OCR → LLM fields → checks (incl. hidden-instruction guard) | Yousra | 8004 |
-| `frontend` | React app, Arabic (RTL) and English | Karim + page owners | 5173 |
-| `contracts` | the shared data shapes (Pydantic); every service imports them | all four | – |
-| `n8n` | e-mail intake, notifications, nightly audit check | Ziad | 5678 |
+| Folder | What it does | Port (local) |
+|---|---|---|
+| `services/api` | companies, users, invoices, vendors, payment requests, approvals and execution through the gateway; the screens' backend; forwards chat and reports to the agent | 8000 |
+| `services/agent` | assistant: router, read-only agent loop, alerts with reasons, reports (orchestrator-workers + evaluator), risk explanations | 8001 (this machine only) |
+| `services/gateway` | allow / hold / block, approvals with HMAC signatures, execute-check, audit hash chain | 8002 (this machine only) |
+| `services/risk` | rule-based risk score with reason codes | 8003 |
+| `services/extractor` | quarantined invoice reader: OCR → LLM fields → checks (incl. hidden-instruction guard) | 8004 |
+| `frontend` | React app, Arabic (RTL) and English | 5173 |
+| `contracts` | the shared data shapes (Pydantic); every service imports them | – |
+| `n8n` | eight automations: e-mail intake, decision notifications, nightly audit check, health watch, approval reminders, morning digest, re-read when the reader was down, error alerts (profile `n8n`, `n8n/README.md`) | 5678 |
+| `ops` | backups with a restore check, health monitoring, production deploy (`ops/README.md`) | – |
+| `eval` | attack suite (100 cases) and ASR report, OCR benchmark, AI evaluation (`eval/README.md`) | – |
 
-Flow of one invoice: upload → extractor → api stores it → risk scores it → assistant proposes a payment → gateway
-decides → approvers sign → api executes after the gateway's execute-check → audit log.
+Flow of one invoice: upload → extractor → api stores it (duplicate and bank-account checks) → a person or the
+assistant proposes a payment → gateway decides (role, parameters, risk score from `services/risk`) → approvers sign →
+api executes after the gateway's execute-check → audit log.
 
 ## Run
 
 ```powershell
 Copy-Item .env.example .env      # then fill in the keys and change every change-me value
-docker compose up --build
+docker compose up -d --build
+docker compose exec api alembic upgrade head     # once per new database: the api does not migrate on start
+docker compose exec api python -m app.seed       # optional: sample company, users and invoices (empty database only)
+python scripts/e2e_smoke.py                      # the whole flow against http://127.0.0.1:8000
 ```
+
+api docs: http://localhost:8000/docs, screens: http://localhost:5173 (sign in with a sample user's e-mail and
+password). The frontend container keeps its Linux `node_modules` in a volume of its own, so your Windows
+`frontend/node_modules` is left alone. Every port is published on 127.0.0.1 only, and the `X-User-Id` development login
+is off unless you set `DEV_LOGIN=1`. Production uses `ops/deploy/`.
 
 Secrets each service needs: `INTERNAL_SERVICE_TOKEN` (risk and gateway → api), `GATEWAY_SERVICE_TOKEN`
 (api → gateway), `AGENT_SERVICE_TOKEN` (api → agent), `APPROVAL_HMAC_KEY` (32+ characters, gateway),
@@ -63,9 +74,19 @@ database of its own, never the site's: on the same Neon server, `CREATE DATABASE
 `cd services/api; $env:DATABASE_URL="<its direct URL>"; python -m alembic upgrade head; python -m app.seed`. Also put
 fixed `APPROVAL_HMAC_KEY` and `JWT_SECRET` values in `.env` (approvals are signed and stored).
 
-Sample users (sample data only): `karim@example.com` (Admin), `mona@example.com` (Approver), `sara@example.com`
-(Accountant), `viewer@example.com` (Viewer); password `SecureFin@2026`. Sign-in is a JWT (`POST /auth/login`);
-the `X-User-Id` development login is off on deployments.
+Sample users (sample data only, named after their job): `admin@example.com` (Admin), `approver@example.com`
+(Approver), `accountant1@example.com` and `accountant2@example.com` (Accountant 1 and 2), `viewer@example.com`
+(Viewer); password `SecureFin@2026`. Sign-in is a JWT (`POST /auth/login`); the `X-User-Id` development login is off
+on deployments.
+
+Demo data: the sample company, Sahara Trading Co., works with 21 vendors and all 130 of the team's synthetic
+invoices (the four sets in `tests/fixtures/synthetic`). `python -m app.seed` loads all 130, each with its PDF: paid
+history from July to November 2026, the newest invoices ready for a payment request (the last 20 arrived by
+e-mail), two hard-to-read scans waiting for a person, and the duplicates and bank-detail mismatches flagged for
+review (among them two planted in the newest invoices). The PDFs in `services/api/app/demo_invoices/` are the
+same invoices with valid fake IBANs, dates moved before 2026-12-04 and, for the varied sets, the same clean /
+moderate / hard scan quality (`python data/scripts/generate_demo_invoices.py` renders them again). Upload any of
+them to watch the extractor, the vendor match and the duplicate check work on a real file.
 
 **Vercel** (one project: the screens as static files, the five services in one Python function; only the api is
 reachable, under `/api`, and the services still talk to each other with their own tokens):
@@ -85,9 +106,11 @@ data; run `python -m app.seed --refresh-dates` when the sample requests pass the
 person as NEEDS-REVIEW with `LLM_UNAVAILABLE`). Scanned PDFs need OCR (PaddleOCR / Tesseract), which runs in Docker,
 not on Vercel; text-layer PDFs and images with a vision model work there.
 
-## AI part (Yousra)
+## AI part
 
-- Prompts: `prompts/*_v1.md`, loaded by `ai_core/prompts.py`. Every outside text is wrapped as untrusted data.
+- Prompts: `prompts/<name>_v<N>.md`, loaded by `ai_core/prompts.py` (defaults in `DEFAULT_VERSIONS`: extractor v4,
+  finance agent v2, report worker and writer v2, the rest v1; `PROMPT_VERSION_<NAME>` pins another). Every outside
+  text is wrapped as untrusted data.
 - Privacy: IBANs, tax ids, phones and e-mails are masked before any LLM call (`ai_core/privacy.py`).
 - Free tiers only: `LLM_FALLBACK_PROVIDERS=openrouter,groq,groq:openai/gpt-oss-120b,groq:qwen/qwen3.8-27b,openai`. When one answers 429
   (free quota used up) the next one answers; it is used again by itself when its quota renews (the reset time the
@@ -102,4 +125,5 @@ not on Vercel; text-layer PDFs and images with a vision model work there.
 ## Work rules
 
 Branch from `dev` (`feat/<area>/<task>`), small pull requests, the owner of each folder reviews; `contracts/`
-changes need all four. No secrets or real data in Git. Plan: `team_work.txt`, history: `team_log.txt`.
+changes need all four. No secrets or real data in Git. Pull requests go to `dev`; `dev` is merged into `main` for a
+release.

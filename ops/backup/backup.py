@@ -1,4 +1,4 @@
-"""Back up the SecureFin database (owner: M4 Ziad).
+"""Back up the SecureFin database.
 
     python ops/backup/backup.py --url "$BACKUP_DATABASE_URL" --out-dir backups --keep 14
 

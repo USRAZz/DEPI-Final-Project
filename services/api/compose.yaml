@@ -1,4 +1,4 @@
-# Service owner: M1 (Karim). Container setup: M4 (Ziad). Only this file defines the 'api' container.
+# Only this file defines the 'api' container.
 services:
   api:
     build:
@@ -12,7 +12,7 @@ services:
       retries: 3
       start_period: 20s
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"  # this machine only
     depends_on:  # start only when they answer /health
       postgres: { condition: service_healthy }
       agent: { condition: service_healthy }

@@ -1,11 +1,11 @@
-// Owner: Karim. All payment requests, and the bank file (GET /payments/export.csv).
+// All payment requests, and the bank file (GET /payments/export.csv).
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { downloadPaymentsCsv, listPaymentRequests } from '../../api/client'
 import type { PaymentRow } from '../../api/types'
 import { useAuth } from '../../app/auth'
 import { useLanguage, useT } from '../../app/i18n'
-import { displayId, formatAmount, formatDate } from '../../shared/format'
+import { displayId, formatAmount, formatDate, vendorName } from '../../shared/format'
 import { DownloadIcon } from '../../shared/icons'
 import { ApprovalBadge, Card, Empty, ErrorBanner, LoadError, Loading, Ltr, Notice, PageHeader, RiskBadge, StatusBadge, Tabs } from '../../shared/ui'
 import { useAction, useAsync } from '../../shared/useAsync'
@@ -43,7 +43,7 @@ export function PaymentsTable({ rows }: { rows: PaymentRow[] }) {
                 <div className="muted small">{formatDate(r.request.paid_at ?? r.request.created_at, lang)}</div>
               </td>
               <td>
-                <bdi>{r.vendor.name}</bdi>
+                <bdi title={r.vendor.name}>{vendorName(r.vendor.name, lang)}</bdi>
               </td>
               <td className="num">
                 <strong>{formatAmount(r.request.amount, r.request.currency, lang)}</strong>

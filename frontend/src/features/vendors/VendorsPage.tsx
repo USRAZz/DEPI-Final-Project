@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import { createVendor, listVendors } from '../../api/client'
 import { useAuth } from '../../app/auth'
 import { useLanguage, useShellT, useT } from '../../app/i18n'
-import { formatMoney, formatNumber, maskIban } from '../../shared/format'
+import { formatMoney, formatNumber, maskIban, vendorName } from '../../shared/format'
 import { PlusIcon } from '../../shared/icons'
 import { Badge, Card, Empty, ErrorBanner, LoadError, Loading, Ltr, Notice, PageHeader } from '../../shared/ui'
 import { useAction, useAsync } from '../../shared/useAsync'
@@ -113,8 +113,8 @@ export function VendorsPage() {
                     <tr key={v.vendor.id}>
                       <td>
                         <span className="vendor">
-                          <span className="vendor__mark" aria-hidden="true">{v.vendor.name.charAt(0)}</span>
-                          <bdi>{v.vendor.name}</bdi>
+                          <span className="vendor__mark" aria-hidden="true">{vendorName(v.vendor.name, lang).charAt(0)}</span>
+                          <bdi title={v.vendor.name}>{vendorName(v.vendor.name, lang)}</bdi>
                         </span>
                       </td>
                       <td>

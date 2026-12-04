@@ -1,4 +1,4 @@
-// Owner: Yossra. POST /api/chat: the api checks the session and forwards to services/agent /v1/chat with the user's
+// POST /api/chat: the api checks the session and forwards to services/agent /v1/chat with the user's
 // own id and role (services/api/app/assistant.py). Shapes = securefin_contracts ChatRequest / ChatResponse.
 // VITE_CHAT_URL overrides the address.
 

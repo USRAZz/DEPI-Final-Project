@@ -1,4 +1,4 @@
-"""Prove a backup can be restored (owner: M4 Ziad). Run it monthly and after any change to the schema.
+"""Prove a backup can be restored. Run it monthly and after any change to the schema.
 
     python ops/backup/restore_check.py --url "$RESTORE_ADMIN_URL" --backup-dir backups
 

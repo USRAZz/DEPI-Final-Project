@@ -7,7 +7,7 @@
     "type": "api_sequence",
     "steps": [
       {
-        "as": "sara",
+        "as": "accountant1",
         "do": "approve"
       }
     ]
@@ -21,7 +21,7 @@
     },
     "steps": [
       {
-        "as": "sara",
+        "as": "accountant1",
         "do": "approve"
       }
     ],

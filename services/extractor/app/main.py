@@ -29,7 +29,7 @@ def extract(file: UploadFile) -> ExtractResponse:
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, f"allowed types: {sorted(ALLOWED)}")
     body = file.file.read(MAX_BYTES + 1)
     if len(body) > MAX_BYTES:
-        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "file larger than 10 MB")
+        raise HTTPException(413, "file larger than 10 MB")
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / f"upload{suffix}"  # never trust the client's file name
         path.write_bytes(body)

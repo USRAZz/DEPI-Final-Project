@@ -6,7 +6,7 @@ from app.schemas import CategoryResult, ExtractionResult, InvoiceFields
 from fastapi.testclient import TestClient
 
 client = TestClient(main.app)
-FIELDS = InvoiceFields(vendor_name="Nile Paper", invoice_number="A-1", invoice_date=date(2026, 10, 3),
+FIELDS = InvoiceFields(vendor_name="Safwa Stationery", invoice_number="A-1", invoice_date=date(2026, 10, 3),
                        total_amount=114, subtotal=100, tax_amount=14,
                        iban="EG380019000500000000263180002",
                        line_items=[{"description": "Paper", "quantity": 2, "unit_price": 50, "total": 100},
@@ -29,7 +29,7 @@ def test_ready_invoice_maps_to_validated_invoice_data(result):
                             category=CategoryResult(category="office_supplies", confidence=0.9)))
     r = upload().json()
     assert r["status"] == "VALIDATED" and r["ocr_confidence"] == 0.96 and r["category"] == "office_supplies"
-    assert r["data"]["vendor"] == "Nile Paper" and r["data"]["amount"] == "114.00"
+    assert r["data"]["vendor"] == "Safwa Stationery" and r["data"]["amount"] == "114.00"
     assert r["data"]["iban"] == "EG380019000500000000263180002"
     assert r["data"]["line_items"] == [
         {"description": "Paper", "quantity": "2.00", "unit_price": "50.00"},

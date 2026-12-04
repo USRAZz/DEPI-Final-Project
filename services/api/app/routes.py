@@ -30,6 +30,7 @@ from securefin_contracts import (
 )
 from securefin_contracts.actions import CreatePaymentParams
 
+from . import notify
 from .deps import FinanceDep, GatewayDep, StoreDep, UserDep
 from .gateway import ApprovalRefused, GatewayUnavailable
 from .models import PaymentRecord
@@ -48,7 +49,7 @@ from .schemas import (
     PendingRow,
     ProposalOut,
 )
-from .store import DataStore, PaymentStateConflict
+from .store import DataStore, DuplicateRecord, PaymentStateConflict
 
 router = APIRouter()
 log = logging.getLogger("api")
@@ -58,6 +59,7 @@ EXECUTOR_ROLES = {Role.ADMIN, Role.ACCOUNTANT}
 
 # For the screens only (how many approvals to expect); the gateway's policy decides.
 DUAL_APPROVAL_LIMIT = Decimal(os.getenv("DUAL_APPROVAL_THRESHOLD_EGP", "10000"))
+RISK_HOLD_SCORE = 70  # policies/defaults.yaml risk.hold_score (the gateway reads the policy itself)
 RISK_HIGH = float(os.getenv("RISK_HIGH_THRESHOLD", "70"))
 RISK_MEDIUM = float(os.getenv("RISK_MEDIUM_THRESHOLD", "30"))
 
@@ -97,7 +99,10 @@ def _approval_state(store: DataStore, request: PaymentRecord) -> ApprovalState:
     if result is not None:
         return ApprovalState(status=result.status, approvals_received=result.approvals_received,
                              approvals_required=result.approvals_required, reasons=result.reasons)
-    expected = 2 if request.amount > DUAL_APPROVAL_LIMIT or request.currency != "EGP" else 1
+    # shown before the first approval; the gateway decides (same rule: amount, currency, and a high or missing risk)
+    risk = store.risk(request.id)
+    high_risk = risk is None or risk.score >= RISK_HOLD_SCORE
+    expected = 2 if request.amount > DUAL_APPROVAL_LIMIT or request.currency != "EGP" or high_risk else 1
     return ApprovalState(status=ApprovalStatus.PENDING_APPROVAL, approvals_received=0, approvals_required=expected)
 
 
@@ -218,9 +223,11 @@ def get_payment_info(request_id: int, store: StoreDep) -> PaymentRequestInfo:
     if request is None:
         raise _not_found("payment request")
     account = store.bank_account(request.bank_account_id, request.company_id)
+    risk = store.risk(request.id)
     return request.info().model_copy(update={
         "bank_account_status": account.status if account else None,
         "bank_account_hold_until": account.hold_until if account else None,
+        "risk_score": risk.score if risk else None,
     })
 
 
@@ -286,14 +293,21 @@ def propose_payment(action: ProposedAction, user: UserDep, store: StoreDep, gate
     if decision.decision == Decision.BLOCK:
         raise HTTPException(status.HTTP_403_FORBIDDEN, decision.reasons or ["the gateway blocked this payment"])
 
-    record = store.add_payment_request(
-        company_id=user.company_id, creator_id=user.id, invoice_id=invoice.id, vendor_id=params.vendor_id,
-        bank_account_id=verified[0].id, amount=params.amount, currency=params.currency,
-        status=InvoiceStatus.PENDING_APPROVAL, created_at=datetime.now(UTC).replace(microsecond=0),
-        note=action.rationale[:500])
+    try:
+        record = store.add_payment_request(
+            company_id=user.company_id, creator_id=user.id, invoice_id=invoice.id, vendor_id=params.vendor_id,
+            bank_account_id=verified[0].id, amount=params.amount, currency=params.currency,
+            status=InvoiceStatus.PENDING_APPROVAL, created_at=datetime.now(UTC).replace(microsecond=0),
+            note=action.rationale[:500])
+    except DuplicateRecord:  # a request made at the same moment won (database index, migration 0006)
+        raise HTTPException(status.HTTP_409_CONFLICT, ["this invoice already has a payment request"]) from None
     if decision.risk_score is not None:
         store.set_risk(record.id, _risk_from_score(decision.risk_score))
     store.update_invoice(invoice.id, status=InvoiceStatus.PENDING_APPROVAL)
+    if decision.required_approvers >= 2:
+        risk = store.risk(record.id)
+        notify.send("hold", user.company_id, payment_request_id=record.id,
+                    reasons=notify.hold_codes(decision.reasons, risk.rule_hits if risk else None))
     return ProposalOut(decision=decision, payment_request=_payment_view(record, store))
 
 
@@ -331,6 +345,9 @@ def decide_payment_request(
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, ["gateway unavailable: nothing was approved"]) from None
 
     store.record_approval(user.id, body.approved, result)
+    if result.status == ApprovalStatus.PENDING_APPROVAL and 0 < result.approvals_received < result.approvals_required:
+        notify.send("needs_second_approval", user.company_id, payment_request_id=request.id,
+                    reasons=["ONE_OF_TWO_APPROVALS"])
     # APPROVED keeps PENDING_APPROVAL: execute-check only allows a payment in that status.
     if result.status == ApprovalStatus.REJECTED:
         store.set_request_status(request.id, InvoiceStatus.REJECTED)
@@ -362,6 +379,7 @@ def execute_payment_request(request_id: int, user: UserDep, store: StoreDep, gat
     except GatewayUnavailable:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, ["gateway unavailable: nothing was paid"]) from None
     if not result.allowed:
+        notify.send("block", user.company_id, payment_request_id=request.id, reasons=notify.block_codes(result.reasons))
         raise HTTPException(status.HTTP_409_CONFLICT, result.reasons or ["gateway did not allow execution"])
 
     try:
@@ -378,6 +396,14 @@ def execute_payment_request(request_id: int, user: UserDep, store: StoreDep, gat
 
 CSV_COLUMNS = ["reference", "payment_request_id", "vendor", "bank", "iban", "amount", "currency", "invoice_number",
                "status", "paid_at"]
+
+
+def _csv_cell(value):
+    """Vendor names and invoice numbers come from uploaded invoices. A cell starting with = + - @ (or tab / CR) runs as
+    a formula in Excel, so it gets a leading apostrophe and is shown as plain text (OWASP CSV injection)."""
+    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + value
+    return value
 
 
 @router.get("/payments/export.csv")
@@ -416,7 +442,7 @@ def export_payments(user: FinanceDep, store: StoreDep, gateway: GatewayDep,
     buffer.write("﻿")  # BOM: Excel opens Arabic vendor names correctly
     writer = csv.DictWriter(buffer, fieldnames=CSV_COLUMNS)
     writer.writeheader()
-    writer.writerows(rows)
+    writer.writerows({k: _csv_cell(v) for k, v in row.items()} for row in rows)
     stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M")
     return StreamingResponse(iter([buffer.getvalue()]), media_type="text/csv; charset=utf-8",
                              headers={"Content-Disposition": f'attachment; filename="securefin-{status_}-{stamp}.csv"'})

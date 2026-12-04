@@ -113,7 +113,7 @@ def submit_approval(req: ApprovalRequest, payment: PaymentRequestInfo, existing:
     if any(r.approver_id == req.approver_id for r in existing):
         raise ApprovalDenied(["this approver has already decided on this payment request"])
 
-    required = policy.required_approvers(payment.amount, payment.currency)
+    required = policy.required_approvers(payment.amount, payment.currency, payment.risk_score)
     if any(not r.approve and signature_valid(key, payment, r) for r in existing):
         raise ApprovalDenied(["payment request was already rejected"])
     if now - payment.created_at > _expiry(policy):
@@ -153,7 +153,7 @@ def execute_check(req: ExecuteCheckRequest, payment: PaymentRequestInfo, records
     if payment.creator_id in counted:
         reasons.append("maker-checker: the creator is among the approvers")
         counted.discard(payment.creator_id)
-    required = policy.required_approvers(payment.amount, payment.currency)
+    required = policy.required_approvers(payment.amount, payment.currency, payment.risk_score)
     if len(counted) < required:
         reasons.append(f"{len(counted)} valid approval(s), {required} required")
     return ExecuteCheckResult(allowed=not reasons, reasons=reasons)

@@ -119,8 +119,8 @@ def main() -> int:
             procs.append(("frontend", subprocess.Popen([npm, "run", "dev", "--", "--strictPort", "--clearScreen",
                                                         "false", "--logLevel", "warn"], cwd=str(ROOT / "frontend"))))
             print(f"frontend   http://localhost:{FRONTEND_PORT}   <- open this")
-    print("sample users: karim@example.com (admin), mona@example.com (approver), sara@example.com (accountant),"
-          " viewer@example.com; password SecureFin@2026")
+    print("sample users: admin@example.com (admin), approver@example.com (approver), accountant1@example.com,"
+          " accountant2@example.com (accountants), viewer@example.com; password SecureFin@2026")
     print("keep this terminal open; Ctrl+C stops everything")
     try:
         while all(p.poll() is None for _, p in procs):

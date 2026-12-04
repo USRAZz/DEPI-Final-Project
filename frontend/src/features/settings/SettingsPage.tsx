@@ -1,4 +1,4 @@
-// Owner: Karim. Account (password, language) for everyone; users, invitations and roles for the admin.
+// Account (password, language) for everyone; users, invitations and roles for the admin.
 import { useState, type FormEvent } from 'react'
 import { changePassword, getCompany, inviteUser, listUsers, updateUser } from '../../api/client'
 import type { InviteOut, Role, User } from '../../api/types'

@@ -17,11 +17,9 @@ def get_gateway(request: Request) -> Gateway:
 
 
 def dev_login_enabled() -> bool:
-    """X-User-Id sign-in: on by default locally (tests, the sample users); on a Vercel deployment only when
-    DEV_LOGIN=1 is set on purpose. DEV_LOGIN=0 turns it off anywhere."""
-    if os.environ.get("DEV_LOGIN") == "0":
-        return False
-    return not os.environ.get("VERCEL") or os.environ.get("DEV_LOGIN") == "1"
+    """X-User-Id sign-in (anyone who reaches the api can claim any user): off unless DEV_LOGIN=1 is set on purpose,
+    for tests and demos with the sample users. Fails closed: unset, empty or any other value means off."""
+    return os.environ.get("DEV_LOGIN") == "1"
 
 
 def current_user(

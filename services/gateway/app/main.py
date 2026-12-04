@@ -83,24 +83,24 @@ def _decide(req: AuthorizeRequest) -> GatewayDecision:
         except ValidationError as e:
             return GatewayDecision(decision=Decision.BLOCK, reasons=[f"invalid parameters: {e.error_count()} error(s)"], checks_passed=passed)
         passed.append("param_validation")
-        # 3. Approvals from policy
-        approvers = POLICY.required_approvers(params.amount, params.currency)
         reasons: list[str] = []
-        if params.currency != BASE_CURRENCY:
-            reasons.append(f"currency {params.currency} is not {BASE_CURRENCY}: two approvers required")
-        elif approvers == 2:
-            reasons.append("amount above dual-approval threshold")
-        # 4. Risk score — an unreachable or broken risk service holds the payment (never fails open)
+        # 3. Risk score: an unreachable or broken risk service never fails open: it counts as high risk
         risk_score: float | None = None
         try:
             risk = RISK_CLIENT.score(params.invoice_id)
         except RiskUnavailableError:
-            reasons.append("risk service unavailable: payment held for review")
+            reasons.append("risk service unavailable: two approvers required")
         else:
             risk_score = risk.score
             passed.append("risk_check")
             if risk.score >= POLICY.defaults.risk.hold_score:
-                reasons.append(f"high risk score {risk.score:g}: held for review")
+                reasons.append(f"high risk score {risk.score:g}: two approvers required")
+        # 4. Approvals from policy (amount, currency and risk; approvals.py counts with the same rule)
+        approvers = POLICY.required_approvers(params.amount, params.currency, risk_score)
+        if params.currency != BASE_CURRENCY:
+            reasons.append(f"currency {params.currency} is not {BASE_CURRENCY}: two approvers required")
+        elif params.amount > POLICY.defaults.approvals.two_approver_threshold_egp:
+            reasons.append("amount above dual-approval threshold")
         # TODO: maker-checker, HMAC
         if not reasons:
             reasons.append("all payment requests need one approval (stub policy)")
@@ -230,7 +230,8 @@ def execute_check_endpoint(req: ExecuteCheckRequest) -> ExecuteCheckResult:
     return result
 
 
-@app.post("/v1/bank-changes/propose", response_model=BankChangeResult)
+@app.post("/v1/bank-changes/propose", response_model=BankChangeResult,
+          dependencies=[Depends(require_service_token)])
 def bank_change_propose(req: BankChangeProposal) -> BankChangeResult:
     """A vendor bank account was added or replaced. The answer is BLOCK or a 48 hour hold, never ALLOW.
 
@@ -244,7 +245,8 @@ def bank_change_propose(req: BankChangeProposal) -> BankChangeResult:
     return result
 
 
-@app.post("/v1/bank-changes/{bank_account_id}/review", response_model=BankChangeResult)
+@app.post("/v1/bank-changes/{bank_account_id}/review", response_model=BankChangeResult,
+          dependencies=[Depends(require_service_token)])
 def bank_change_review(bank_account_id: int, req: BankChangeReview) -> BankChangeResult:
     """A second person confirms (approve=true) or rejects a held account. ALLOW means the api may set new_status."""
     if req.bank_account_id != bank_account_id:
@@ -281,8 +283,9 @@ def audit_verify(req: AuditVerifyRequest, x_service_token: str | None = Header(d
 
 # ---- audit log for the api: events the gateway did not decide itself, and the screens' read ----------------------
 
-API_EVENTS = {"payments_export", "invoice_upload", "invoice_review", "bank_change_request", "bank_change_confirm",
-              "bank_change_reject", "vendor_create", "user_invite", "user_update", "payment_proposal"}
+API_EVENTS = {"payments_export", "invoice_upload", "invoice_reread", "invoice_review", "bank_change_request",
+              "bank_change_confirm", "bank_change_reject", "vendor_create", "user_invite", "user_update",
+              "payment_proposal"}
 
 
 class ApiAuditEvent(BaseModel):

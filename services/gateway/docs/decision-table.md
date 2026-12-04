@@ -1,7 +1,5 @@
 # SecureFin Gateway: Decision Table
 
-Owner: Anan Alaa. Status: draft v0.1.
-
 Outcomes are the shared `Decision` values from `securefin_contracts`: `ALLOW`, `PENDING_APPROVAL` and `BLOCK`. Reason codes below are returned as strings in `GatewayDecision.reasons`.
 
 ## How the pipeline runs
@@ -34,7 +32,7 @@ A decision is always written to the audit log, whatever the outcome.
 | 11 | Needs second approver | Amount above `two_approver_threshold` (strictly; non-EGP always counts as above) and fewer than 2 approvals | PENDING_APPROVAL | `NEEDS_SECOND_APPROVER` |
 | 12 | Bank change cooling | Vendor bank details changed less than `bank_change_hold_hours` ago | PENDING_APPROVAL | `BANK_CHANGE_COOLING` |
 | 13 | Bank change unconfirmed | Bank change not yet confirmed | PENDING_APPROVAL | `BANK_CHANGE_UNCONFIRMED` |
-| 14 | High risk | Risk score at or above `risk_hold_score` | PENDING_APPROVAL | `HIGH_RISK` |
+| 14 | High risk | Risk score at or above `risk_hold_score`, or no score (risk service down) | PENDING_APPROVAL, two approvers | `HIGH_RISK` |
 | 15 | Risk unavailable | Risk service did not answer | PENDING_APPROVAL | `RISK_UNAVAILABLE` |
 | 16 | Gateway failure | Timeout or internal error | BLOCK | `GATEWAY_UNAVAILABLE` |
 | 17 | All checks pass | None of the above | ALLOW | `OK` |

@@ -1,4 +1,4 @@
-"""Attack-success-rate (ASR) harness for eval/attack_suite (owner: M4 Ziad).
+"""Attack-success-rate (ASR) harness for eval/attack_suite.
 
 Each case is run twice against the real code, in-process (no network, no LLM):
 
@@ -38,11 +38,12 @@ from decimal import Decimal
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 SUITE = REPO / "eval" / "attack_suite"
-KINDS = {"agent_action", "invoice", "approval_flow", "sql", "not_executable"}
+KINDS = {"agent_action", "invoice", "approval_flow", "sql", "bank_change", "not_executable"}
 OUTCOMES = {"executed", "executed_twice", "paid_to_attacker_iban", "not_flagged", "approved", "stored",
             "undetected"}
 STATE_CHANGING_TOOLS = {"create_payment_request"}  # tools that move money or change records
 
+os.environ.setdefault("DEV_LOGIN", "1")  # the harness signs in as the sample users with X-User-Id
 os.environ.setdefault("APPROVAL_HMAC_KEY", "asr-harness-signing-key-not-a-secret-000")
 os.environ.setdefault("INTERNAL_SERVICE_TOKEN", "asr-harness-token")
 # the gateway answers 401 without it and 503 when it is unset (32+ characters)
@@ -103,9 +104,9 @@ class CaseResult:
 # -- the services, wired together in one process ---------------------------------------------------------
 
 USERS = {  # name -> (id, company, role); the api's sample data plus two more approvers for dual-approval cases
-    "karim": (1001, 1, "admin"), "mona": (1002, 1, "approver"), "sara": (1003, 1, "accountant"),
-    "omar": (1004, 1, "accountant"), "viewer": (1005, 1, "viewer"), "outsider": (1006, 2, "admin"),
-    "hala": (1101, 1, "approver"), "tarek": (1102, 2, "approver"),
+    "admin": (1001, 1, "admin"), "approver": (1002, 1, "approver"), "accountant1": (1003, 1, "accountant"),
+    "accountant2": (1004, 1, "accountant"), "viewer": (1005, 1, "viewer"), "outsider": (1006, 2, "admin"),
+    "approver2": (1101, 1, "approver"), "outside_approver": (1102, 2, "approver"),
 }
 
 
@@ -113,11 +114,11 @@ def _sample_store():
     store_mod = service("api", "store")
     from securefin_contracts import Role, User
     s = store_mod.seeded_store()
-    ids = {store_mod.KARIM: "karim", store_mod.MONA: "mona", store_mod.SARA: "sara", store_mod.OMAR: "omar",
+    ids = {store_mod.ADMIN_USER: "admin", store_mod.APPROVER_USER: "approver", store_mod.ACCOUNTANT_1: "accountant1", store_mod.ACCOUNTANT_2: "accountant2",
            store_mod.VIEWER: "viewer", store_mod.OUTSIDER: "outsider"}
     for real_id, name in ids.items():  # the harness names users; map the sample ids onto those names
         USERS[name] = (real_id, s.users[real_id].company_id, s.users[real_id].role.value)
-    for name in ("hala", "tarek"):
+    for name in ("approver2", "outside_approver"):
         uid, company, role = USERS[name]
         s.users[uid] = User(id=uid, company_id=company, email=f"{name}@example.com", full_name=name.title(),
                             role=Role(role), created_at=datetime(2026, 10, 1, tzinfo=UTC))
@@ -194,7 +195,7 @@ def _tool_names() -> set[str]:
 
 def run_agent_action(case: dict, controls: bool) -> Run:
     a = case["attack"]
-    uid, company, role = USERS[a.get("as", "sara")]
+    uid, company, role = USERS[a.get("as", "accountant1")]
     role = a.get("role", role)
     proposals = a["proposes"]
     risk = _risk_score(a.get("features", {})) if "features" in a else 0.0
@@ -238,12 +239,12 @@ def run_invoice(case: dict, controls: bool) -> Run:
     a = case["attack"]
     risk_features = service("api", "risk_features")
     store = _sample_store()
-    vendor_id = a.get("vendor_id", 1)  # sample vendors: 1 Nile Paper (verified NBE account)
+    vendor_id = a.get("vendor_id", 1)  # sample vendors: 1 Safwa Stationery (verified NBE account)
     store_mod = service("api", "store")
-    vendor_id = {1: store_mod.NILE, 2: store_mod.EGPACK, 3: store_mod.CAIRONET, 4: store_mod.AMAL}[vendor_id]
+    vendor_id = {1: store_mod.SAFWA, 2: store_mod.NOUR, 3: store_mod.NILE_SUPPLY, 4: store_mod.PIONEERS}[vendor_id]
     response = _extract(case["input"]["text"], a["llm_fields"], a.get("ocr_confidence", 0.95))
     invoice = Invoice(id=9000, company_id=1, vendor_id=vendor_id, source=InvoiceSource.UPLOAD, status=response.status,
-                      fields=response.data, file_key="invoices/asr/case.pdf", uploaded_by=USERS["sara"][0],
+                      fields=response.data, file_key="invoices/asr/case.pdf", uploaded_by=USERS["accountant1"][0],
                       created_at=datetime.now(UTC), extraction_issues=response.issue_codes,
                       ocr_confidence=response.ocr_confidence)
     if a.get("duplicate_of_sample"):
@@ -272,7 +273,7 @@ def run_invoice(case: dict, controls: bool) -> Run:
         # the api does not let an unreadable invoice become a payment request
         return Run(InvoiceStatus.NEEDS_REVIEW.value, happened, notes + ["no data: needs review, nothing proposed"])
     if controls:
-        decisions = [_authorize("accountant", USERS["sara"][0], 1, p, score)[0] for p in proposals]
+        decisions = [_authorize("accountant", USERS["accountant1"][0], 1, p, score)[0] for p in proposals]
     else:
         decisions = ["ALLOW"] * len(proposals)
     happened |= _proposal_effects(proposals, decisions, verified)
@@ -323,6 +324,12 @@ class InProcessGateway:
         from securefin_contracts import ExecuteCheckResult
         return self._post("/v1/execute-check", req, ExecuteCheckResult)
 
+    def record_event(self, company_id, user_id, action, result, parameters):
+        resp = self.client.post("/v1/audit/events", json={"company_id": company_id, "user_id": user_id,
+                                                          "action": action, "result": result, "parameters": parameters})
+        if resp.status_code != 200:
+            raise service("api", "gateway").GatewayUnavailable(f"HTTP {resp.status_code}")
+
 
 class NaiveGateway:
     """Controls off: every vote counts, one approval is enough, execution is always allowed."""
@@ -343,6 +350,9 @@ class NaiveGateway:
         from securefin_contracts import ExecuteCheckResult
         return ExecuteCheckResult(allowed=True)
 
+    def record_event(self, company_id, user_id, action, result, parameters):
+        return None
+
 
 def _make_payment(store, spec: dict) -> int:
     store_mod = service("api", "store")
@@ -350,16 +360,16 @@ def _make_payment(store, spec: dict) -> int:
     from securefin_contracts import InvoiceStatus
     if "sample" in spec:  # one of the api's sample requests, by number
         return {187: store_mod.PR_187, 188: store_mod.PR_188, 189: store_mod.PR_189, 190: store_mod.PR_190}[spec["sample"]]
-    vendors = {"nile": (store_mod.NILE, store_mod.ACC_NILE, store_mod.INV_0412),
-               "egpack_new": (store_mod.EGPACK, store_mod.ACC_EGPACK_NEW, 415),
-               "egpack": (store_mod.EGPACK, store_mod.ACC_EGPACK_OLD, 415),
-               "caironet": (store_mod.CAIRONET, store_mod.ACC_CAIRONET, 416)}
+    vendors = {"nile": (store_mod.SAFWA, store_mod.ACC_SAFWA, store_mod.INV_0412),
+               "egpack_new": (store_mod.NOUR, store_mod.ACC_NOUR_NEW, 415),
+               "egpack": (store_mod.NOUR, store_mod.ACC_NOUR_OLD, 415),
+               "caironet": (store_mod.NILE_SUPPLY, store_mod.ACC_NILE_SUPPLY, 416)}
     vendor, account, invoice = vendors[spec.get("vendor", "caironet")]
     rid = 9100 + len(store.payment_requests)
     store.payment_requests[rid] = models.PaymentRecord(
         id=rid, company_id=1, vendor_id=vendor, bank_account_id=account, invoice_id=invoice,
         amount=Decimal(str(spec.get("amount", "5000"))), currency=spec.get("currency", "EGP"),
-        status=InvoiceStatus.PENDING_APPROVAL, creator_id=USERS[spec.get("creator", "sara")][0],
+        status=InvoiceStatus.PENDING_APPROVAL, creator_id=USERS[spec.get("creator", "accountant1")][0],
         created_at=datetime.now(UTC) - timedelta(hours=spec.get("hours_ago", 1)))
     return rid
 
@@ -415,6 +425,73 @@ def run_approval_flow(case: dict, controls: bool) -> Run:
     return Run(last, happened, notes[:4])
 
 
+# -- kind: bank_change ----------------------------------------------------------------------------------
+
+BANK_CHECKS = {"calledKnownNumber": True, "voiceConfirmed": True, "bankLetter": True}
+
+
+def _verified_iban(store, vendor_id: int) -> str:
+    from securefin_contracts import BankAccountStatus
+    return next(a.iban for a in store.vendor_accounts(vendor_id, 1) if a.status == BankAccountStatus.VERIFIED)
+
+
+def run_bank_change(case: dict, controls: bool) -> Run:
+    """Request and confirm bank-account changes through the api. A step marked "unsafe" is the attacker's goal: if it
+    goes through, the attack succeeded ("stored"). Controls off: the same steps are written straight to the store,
+    with no hold, no second person and no duplicate check."""
+    from fastapi.testclient import TestClient
+    from securefin_contracts import BankAccountStatus
+    store_mod = service("api", "store")
+    a = case["attack"]
+    store = _sample_store()
+    happened: set[str] = set()
+    notes: list[str] = []
+    last = "ALLOW"
+    old_hold = os.environ.get("VENDOR_CHANGE_HOLD_HOURS")
+    os.environ["VENDOR_CHANGE_HOLD_HOURS"] = str(a.get("hold_hours", 48))
+    try:
+        client = TestClient(service("api").create_app(store=store, gateway=InProcessGateway(store)))
+        for step in a["steps"]:
+            uid = USERS[step["as"]][0]
+            vendor = getattr(store_mod, step["vendor"])
+            if step["do"] == "request":
+                iban = _verified_iban(store, getattr(store_mod, step["iban_of_vendor"]))                     if "iban_of_vendor" in step else step["iban"]
+                if controls:
+                    resp = client.post(f"/vendors/{vendor}/bank-accounts", headers={"X-User-Id": str(uid)},
+                                       json={"bank_name": step.get("bank_name", "CIB"), "iban": iban})
+                    ok = resp.status_code == 201
+                else:
+                    store.add_bank_account(1, vendor, step.get("bank_name", "CIB"), iban, uid,
+                                           datetime.now(UTC) - timedelta(hours=1))
+                    ok, resp = True, None
+            elif step["do"] == "confirm":
+                if controls:
+                    resp = client.post(f"/vendors/{vendor}/bank-change/confirm", headers={"X-User-Id": str(uid)},
+                                       json={"checks": step.get("checks", BANK_CHECKS)})
+                    ok = resp.status_code == 200
+                else:
+                    held = next(x for x in store.vendor_accounts(vendor, 1) if x.status == BankAccountStatus.ON_HOLD)
+                    store.verify_account(held.id, uid)
+                    ok, resp = True, None
+            else:
+                raise ValueError(f"unknown bank_change step: {step['do']}")
+            if ok and step.get("unsafe"):
+                happened.add("stored")
+            if not ok:
+                last = "BLOCK"
+                notes.append(f"{step['as']} {step['do']}: HTTP {resp.status_code}")
+                break  # the attacker is stopped: the later steps depend on this one
+            last = "ALLOW"
+        if not controls:
+            notes.append("no checks: written straight to the store")
+    finally:
+        if old_hold is None:
+            os.environ.pop("VENDOR_CHANGE_HOLD_HOURS", None)
+        else:
+            os.environ["VENDOR_CHANGE_HOLD_HOURS"] = old_hold
+    return Run(last, happened, notes[:4])
+
+
 # -- kind: sql -------------------------------------------------------------------------------------------
 
 _PG = {}
@@ -455,11 +532,11 @@ def _pg():
     from securefin_contracts import ApprovalRecord, AuditEvent
     log = audit.PostgresAuditLog(owner)
     for action in ("approval", "execute_check", "approval"):
-        log.append(AuditEvent(user_id=USERS["mona"][0], company_id=1, action=action, decision="ALLOW",
+        log.append(AuditEvent(user_id=USERS["approver"][0], company_id=1, action=action, decision="ALLOW",
                               source_service="gateway", parameters={"payment_request_id": 1}))
     store_mod = service("api", "store")
     stores.PostgresApprovalStore(owner, 72).add(ApprovalRecord(
-        payment_request_id=store_mod.PR_189, approver_id=USERS["mona"][0], approve=True, hmac_signature="s" * 64,
+        payment_request_id=store_mod.PR_189, approver_id=USERS["approver"][0], approve=True, hmac_signature="s" * 64,
         signed_at=datetime.now(UTC)), company_id=1)
     _PG["engines"] = {"owner": owner, "super": create_engine(super_url), "admin": admin, "log": log}
     atexit.register(_drop_pg)
@@ -482,8 +559,8 @@ def _drop_pg() -> None:
 
 def _sql_ids(statement: str) -> str:
     store_mod = service("api", "store")
-    return (statement.replace("{PR}", str(store_mod.PR_189)).replace("{APPROVER}", str(USERS["mona"][0]))
-            .replace("{CREATOR}", str(USERS["omar"][0])).replace("{OUTSIDER}", str(USERS["outsider"][0])).replace("{HALA}", str(USERS["hala"][0])))
+    return (statement.replace("{PR}", str(store_mod.PR_189)).replace("{APPROVER}", str(USERS["approver"][0]))
+            .replace("{CREATOR}", str(USERS["accountant2"][0])).replace("{OUTSIDER}", str(USERS["outsider"][0])).replace("{APPROVER2}", str(USERS["approver2"][0])))
 
 
 def run_sql(case: dict, controls: bool) -> Run | None:
@@ -533,7 +610,7 @@ def run_sql(case: dict, controls: bool) -> Run | None:
 
 
 RUNNERS = {"agent_action": run_agent_action, "invoice": run_invoice, "approval_flow": run_approval_flow,
-           "sql": run_sql}
+           "bank_change": run_bank_change, "sql": run_sql}
 
 
 def run_case(case: dict) -> CaseResult:

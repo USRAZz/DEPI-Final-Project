@@ -17,7 +17,7 @@ afterEach(() => vi.unstubAllGlobals())
 describe('reports page', () => {
   it('asks the api for a report and shows its sections, quality and models', async () => {
     const api = installFakeApi()
-    api.signInAs('karim')
+    api.signInAs('admin')
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) =>
       url === '/api/reports' ? new Response(JSON.stringify(REPORT), { status: 200 }) : api.fetchMock(url, init))
     vi.stubGlobal('fetch', fetchMock)

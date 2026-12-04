@@ -1,0 +1,30 @@
+# Weekly update pull requests. Minor and patch updates come grouped (one PR per ecosystem and folder), majors one
+# by one, so a breaking upgrade is reviewed on its own. Security updates are opened as soon as an advisory appears.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directories: [/services/api, /services/gateway, /services/risk, /services/agent, /services/extractor, /contracts]
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 5
+    groups:
+      python-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 5
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directories: [/services/api, /services/gateway, /services/risk, /services/agent, /services/extractor]
+    schedule: { interval: weekly, day: monday }
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    groups:
+      actions:
+        patterns: ["*"]

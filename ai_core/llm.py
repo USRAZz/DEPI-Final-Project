@@ -25,7 +25,7 @@ load_dotenv()
 use_system_certs()  # USE_SYSTEM_CERTS=true: HTTPS through an inspecting proxy / antivirus (ai_core/tls.py)
 
 
-# Decision (SecureFin plan 1.2, updated 28/11 by Yousra): OpenAI, OpenRouter and Groq, all used on their free tiers.
+# Supported providers: OpenAI, OpenRouter and Groq, all used on their free tiers.
 # Every message is masked (ai_core.privacy) before it is sent, whichever provider answers.
 PROVIDERS = {
     "openai": {

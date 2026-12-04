@@ -44,21 +44,21 @@ for _key, _value in {"GATEWAY_URL": "http://gateway:8000", "AGENT_URL": "http://
                      "API_URL": "http://api:8000", "BACKEND": "api", "PROMPTS_DIR": str(ROOT / "prompts"),
                      "UPLOAD_DIR": "/tmp/securefin-uploads",
                      # No OCR engine fits in a Vercel function: the invoice image is read by a vision model
-                     # (decision 01/12, test invoices only: the image reaches the provider unmasked).
+                     # (test invoices only: the image reaches the provider unmasked).
                      "OCR_ENGINE": "vision", "OCR_VISION_ALLOW_UNMASKED": "true",
                      # inside the function's 300 s (vercel.json): the api waits for the extractor, which keeps a
                      # budget for the LLM steps after the image is read
                      "EXTRACTOR_TIMEOUT_S": "270", "INVOICE_MAX_SECONDS": "240", "LLM_TIMEOUT_SECONDS": "90",
                      "OCR_PROVIDER": "groq" if os.environ.get("GROQ_API_KEY") else "openrouter",
-                     # checked 01/12: qwen3.8-27b is the Groq model that reads images (llama-4-scout was retired)
+                     # qwen3.8-27b is the Groq model that reads images (llama-4-scout was retired)
                      "OCR_MODEL": "qwen/qwen3.8-27b" if os.environ.get("GROQ_API_KEY") else "google/gemma-4-31b-it:free",
                      "OCR_FALLBACK_PROVIDERS": "openrouter:google/gemma-4-31b-it:free,openrouter:google/gemma-4-26b-a4b-it:free",
-                     # text roles: Groq first (checked 01/12: 4 s per invoice, all fields right), then OpenRouter's
+                     # text roles: Groq first (measured: 4 s per invoice, all fields right), then OpenRouter's
                      # free router, which can pick a slow "thinking" model (195 s, empty reply) - free tiers only
                      "LLM_PROVIDER": "groq" if os.environ.get("GROQ_API_KEY") else "openrouter",
                      "OPENROUTER_MODEL": "openrouter/free", "GROQ_MODEL": "openai/gpt-oss-20b",
                      "LLM_FALLBACK_PROVIDERS": "groq:openai/gpt-oss-120b,openrouter", "LLM_MAX_TOKENS": "4000",
-                     # the assistant calls tools: checked 01/12, qwen3.8-27b looks the data up and answers from it;
+                     # the assistant calls tools: qwen3.8-27b looks the data up and answers from it;
                      # gpt-oss-20b failed Groq's tool-call parsing and gpt-oss-120b answered without calling a tool
                      "AGENT_PROVIDER": "groq", "AGENT_MODEL": "qwen/qwen3.8-27b",
                      "ROUTER_PROVIDER": "groq", "ROUTER_MODEL": "qwen/qwen3.8-27b"}.items():

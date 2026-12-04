@@ -1,4 +1,4 @@
-# Environments: local, staging, production (owner: M4 Ziad)
+# Environments: local, staging, production
 
 | | Local | Staging | Production |
 |---|---|---|---|
@@ -9,9 +9,9 @@
 | Sign-in | `X-User-Id` dev login on | dev login **off** | dev login **off** |
 | Ports | every service on 8000-8004 | only api, on `127.0.0.1:8000` behind a TLS proxy | same as staging |
 | Backups | none | optional | `ops/compose.yaml` backup container + monthly drill (`ops/README.md`) |
-| Who deploys | everyone | Ziad (or Karim), any time | Karim as release owner, after the release checklist |
+| Who deploys | everyone | the operations lead, any time | the release owner, after the release checklist |
 
-Release flow (team plan, section 7): PRs go into `dev` → images `:staging` → deploy staging → test there →
+Release flow: PRs go into `dev` → images `:staging` → deploy staging → test there →
 merge `dev` into `main` → tag `vX.Y.Z` on `main` → images `:vX.Y.Z` → deploy production with that tag.
 
 ## Files
@@ -38,7 +38,7 @@ ops/deploy/deploy.sh staging
 ```
 
 Put a reverse proxy with TLS (Caddy or nginx) in front of `127.0.0.1:8000`. The built frontend is served
-separately (Karim: Vercel static site or the same proxy); the compose `frontend` service is the dev server and
+separately (a Vercel static site or the same proxy); the compose `frontend` service is the dev server and
 is not started here.
 
 ## Every later deploy
@@ -56,7 +56,7 @@ ops/deploy/deploy.sh production v0.2.0   # production always names its tag
 `ops/deploy/deploy.sh production <previous tag>`. Migrations are not reversed automatically. Rule for every
 migration: a release only adds (expand now, remove in a later release), so the previous version still runs on
 the newer schema. If a release has to undo a
-migration, restore the pre-release backup instead (`ops/README.md`, "Restore for real") — take one right before
+migration, restore the pre-release backup instead (`ops/README.md`, "Restore for real"); take one right before
 every production deploy (backup container from `ops/compose.yaml`):
 
 ```bash
@@ -66,11 +66,9 @@ docker compose -f docker-compose.yml -f ops/deploy/compose.deploy.yaml --profile
 
 ## Known gaps (to fix with their owners)
 
-- **Dev login.** `services/api/app/deps.py` switches the `X-User-Id` sign-in off only when `VERCEL` is set, so
-  `compose.deploy.yaml` sets `VERCEL=1` on the api (this also makes it use no connection pool, which is fine at
-  our size). Karim: replace with an explicit `DEV_LOGIN` default-off, or JWT, then drop that line.
-- **`.env.example` has no `APPROVAL_HMAC_KEY`**, the key the gateway really reads (it lists `HMAC_SECRET`,
-  which nothing reads). `deploy.env.example` has the right name; Anan: fix the shared example.
+- **Dev login.** The `X-User-Id` sign-in is off unless `DEV_LOGIN=1` (`services/api/app/deps.py`), and
+  `check_env.py` refuses `DEV_LOGIN=1`. `compose.deploy.yaml` still sets `VERCEL=1` on the api: sign-in then refuses
+  a missing or default `JWT_SECRET`, and the api uses no connection pool (fine at our size).
 - Not tested here: pulling from GHCR and a real deploy (the build machine has no registry access). Tested:
   the compose override renders (`docker compose ... config`), `check_env.py` (tests/test_check_env.py),
   `deploy.sh` syntax, and the workflow with actionlint.

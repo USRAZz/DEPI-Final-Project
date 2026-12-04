@@ -1,4 +1,4 @@
-# Backup and restore drill (owner: M4 Ziad). Proves on a throwaway PostgreSQL that a backup taken with the backup
+# Backup and restore drill. Proves on a throwaway PostgreSQL that a backup taken with the backup
 # login restores with every row, intact audit chains and the append-only trigger (tests/test_backup_restore.py).
 # Runs when the backup scripts or the schema change, on the 1st of every month, and by hand (Actions -> Run).
 name: Backup drill

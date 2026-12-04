@@ -1,4 +1,4 @@
--- The login backups run as (owner: M4 Ziad). Run ONCE per database server, as a superuser:
+-- The login backups run as. Run ONCE per database server, as a superuser:
 --   psql "$SUPERUSER_URL" -v ON_ERROR_STOP=1 -v pw='<long random password>' -f ops/backup/create_backup_role.sql
 -- (pw is passed raw and quoted here, so any character is safe.) Optional: -v role=<name>, default securefin_backup.
 -- Then BACKUP_DATABASE_URL=postgresql://securefin_backup:<password>@<host>:5432/<db>

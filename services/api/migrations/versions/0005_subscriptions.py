@@ -1,6 +1,6 @@
-"""subscriptions: the company's plan (Beta; owner Karim). No row = a 30-day trial from the company's creation.
+"""subscriptions: the company's plan (Beta). No row = a 30-day trial from the company's creation.
 
-Per company with row-level security, like the other api tables. For Ziad's review (schema owner).
+Per company with row-level security, like the other api tables.
 
 Revision ID: 0005
 Revises: 0004

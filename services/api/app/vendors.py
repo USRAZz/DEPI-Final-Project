@@ -19,10 +19,11 @@ from pydantic import BaseModel, ConfigDict, Field
 from securefin_contracts import BankAccountStatus, InvoiceStatus, Money, Vendor
 from securefin_contracts.common import _normalize_eg_iban
 
+from . import notify
 from .deps import ApproverDep, FinanceDep, GatewayDep, StoreDep, UserDep
 from .routes import _account_view, bank_change_view, record_event
 from .schemas import BankChangeView, VendorView
-from .store import DataStore
+from .store import DataStore, DuplicateRecord
 
 router = APIRouter()
 
@@ -41,6 +42,18 @@ def _iban(value: str) -> str:
         return _normalize_eg_iban(value)
     except ValueError as e:
         raise HTTPException(422, [str(e)]) from None
+
+
+def _refuse_another_vendors_iban(store: DataStore, company_id: int, iban: str, vendor_id: int | None = None) -> None:
+    """One bank account belongs to one vendor. An IBAN that another vendor already has (verified or waiting) is the
+    classic sign of a ghost vendor or a diverted payment, so it is refused here, not left for the reviewer to spot."""
+    for other in store.company_vendors(company_id):
+        if other.id == vendor_id:
+            continue
+        if any(a.iban == iban and a.status in (BankAccountStatus.VERIFIED, BankAccountStatus.ON_HOLD)
+               for a in store.vendor_accounts(other.id, company_id)):
+            raise HTTPException(status.HTTP_409_CONFLICT,
+                                [f"this IBAN is already the bank account of another vendor (#{other.id})"])
 
 
 def _vendor_view(store: DataStore, vendor: Vendor) -> VendorView:
@@ -82,11 +95,15 @@ def create_vendor(body: VendorIn, user: FinanceDep, store: StoreDep, gateway: Ga
     if bool(body.iban) != bool(body.bank_name):
         raise HTTPException(422, ["give both the bank and the IBAN, or neither"])
     iban = _iban(body.iban) if body.iban else None
+    if iban:
+        _refuse_another_vendors_iban(store, user.company_id, iban)
     vendor = store.add_vendor(user.company_id, body.name, body.tax_id)
     if iban:
         # even the first account waits out the hold and needs a second person
-        store.add_bank_account(user.company_id, vendor.id, body.bank_name, iban, user.id,
-                               datetime.now(UTC) + timedelta(hours=hold_hours()))
+        hold_until = datetime.now(UTC) + timedelta(hours=hold_hours())
+        store.add_bank_account(user.company_id, vendor.id, body.bank_name, iban, user.id, hold_until)
+        notify.send("bank_change_pending", user.company_id, vendor_id=vendor.id, reasons=["NEW_BANK_ACCOUNT_ON_HOLD"],
+                    expires_at=hold_until)
     record_event(gateway, user, "vendor_create", "created", {"vendor_id": vendor.id, "with_account": bool(iban)})
     return _vendor_view(store, vendor)
 
@@ -110,10 +127,17 @@ def request_bank_change(vendor_id: int, body: BankAccountIn, user: FinanceDep, s
         raise HTTPException(status.HTTP_409_CONFLICT, ["a bank change for this vendor is already waiting"])
     if any(a.iban == iban and a.status == BankAccountStatus.VERIFIED for a in accounts):
         raise HTTPException(status.HTTP_409_CONFLICT, ["this is already the vendor's verified account"])
-    store.add_bank_account(user.company_id, vendor_id, body.bank_name, iban, user.id,
-                           datetime.now(UTC) + timedelta(hours=hold_hours()))
+    _refuse_another_vendors_iban(store, user.company_id, iban, vendor_id)
+    # audit first and required: a bank change that cannot be recorded does not happen (fail closed)
     record_event(gateway, user, "bank_change_request", "on_hold",
-                 {"vendor_id": vendor_id, "iban_last4": iban[-4:], "hold_hours": hold_hours()})
+                 {"vendor_id": vendor_id, "iban_last4": iban[-4:], "hold_hours": hold_hours()}, required=True)
+    hold_until = datetime.now(UTC) + timedelta(hours=hold_hours())
+    try:
+        store.add_bank_account(user.company_id, vendor_id, body.bank_name, iban, user.id, hold_until)
+    except DuplicateRecord:  # a request made at the same moment won (database index, migration 0006)
+        raise HTTPException(status.HTTP_409_CONFLICT, ["a bank change for this vendor is already waiting"]) from None
+    notify.send("bank_change_pending", user.company_id, vendor_id=vendor_id, reasons=["NEW_BANK_ACCOUNT_ON_HOLD"],
+                expires_at=hold_until)
     return bank_change_view(store, vendor_id, user.company_id)
 
 
@@ -138,19 +162,23 @@ def confirm_bank_change(vendor_id: int, body: ConfirmIn, user: ApproverDep, stor
                         gateway: GatewayDep) -> BankChangeView:
     held, accounts = _held(store, vendor_id, user.company_id)
     requester = store.bank_change_requester(vendor_id)
-    if requester is not None and requester.id == user.id:
+    if requester is None:
+        # without the requester the second-person rule cannot be checked: refuse rather than assume (fail closed)
+        raise HTTPException(status.HTTP_403_FORBIDDEN,
+                            ["who asked for this change is unknown: reject it and ask for the change again"])
+    if requester.id == user.id:
         raise HTTPException(status.HTTP_403_FORBIDDEN, ["a second person must confirm: you asked for this change"])
     if held.hold_until and datetime.now(UTC) < held.hold_until:
         raise HTTPException(status.HTTP_409_CONFLICT, [f"the hold ends at {held.hold_until.isoformat()}"])
     missing = [c for c in CHECKS if not body.checks.get(c)]
     if missing:
         raise HTTPException(422, [f"checks not done: {', '.join(missing)}"])
+    record_event(gateway, user, "bank_change_confirm", "verified",
+                 {"vendor_id": vendor_id, "account_id": held.id, "requested_by": requester.id}, required=True)
     for old in accounts:
         if old.status == BankAccountStatus.VERIFIED:
             store.set_account_status(old.id, BankAccountStatus.REJECTED)  # retired: one payable account per vendor
     store.verify_account(held.id, user.id)
-    record_event(gateway, user, "bank_change_confirm", "verified",
-                 {"vendor_id": vendor_id, "account_id": held.id, "requested_by": requester.id if requester else None})
     return bank_change_view(store, vendor_id, user.company_id)
 
 
@@ -163,7 +191,8 @@ class RejectIn(BaseModel):
 def reject_bank_change(vendor_id: int, body: RejectIn, user: ApproverDep, store: StoreDep,
                        gateway: GatewayDep) -> BankChangeView:
     held, _ = _held(store, vendor_id, user.company_id)
+    record_event(gateway, user, "bank_change_reject", "rejected", {"vendor_id": vendor_id, "account_id": held.id},
+                 required=True)
     store.set_account_status(held.id, BankAccountStatus.REJECTED)
-    record_event(gateway, user, "bank_change_reject", "rejected", {"vendor_id": vendor_id, "account_id": held.id})
     return bank_change_view(store, vendor_id, user.company_id)
 

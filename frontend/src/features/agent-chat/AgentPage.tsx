@@ -1,4 +1,3 @@
-// Owner: Yossra
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { proposePayment } from '../../api/client'
