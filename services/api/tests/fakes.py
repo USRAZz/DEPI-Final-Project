@@ -26,6 +26,7 @@ from securefin_contracts.actions import CreatePaymentParams
 CREATOR_ROLES = {Role.ACCOUNTANT, Role.ADMIN}  # policies/role_tools.yaml: who may call create_payment_request
 
 DUAL_APPROVAL_LIMIT = Decimal("10000")
+HOLD_SCORE = 70  # policies/defaults.yaml risk.hold_score: at or above it, or with no score, two approvers
 
 
 class FakeGateway:
@@ -46,7 +47,7 @@ class FakeGateway:
             return GatewayDecision(decision=Decision.BLOCK,
                                    reasons=[f"role '{req.role.value}' may not call {req.action.tool.value}"])
         params = CreatePaymentParams.model_validate(req.action.params)
-        required = self._required(params.amount, params.currency)
+        required = self._required(params.amount, params.currency, self.risk_score)
         reasons = ["amount above dual-approval threshold"] if required == 2 else ["all payment requests need approval"]
         if self.risk_score >= 70:
             reasons.append(f"high risk score {self.risk_score:g}: held for review")
@@ -67,11 +68,16 @@ class FakeGateway:
         record = self._store.payment_request_by_id(payment_request_id)
         if record is None:
             raise ApprovalRefused(404, ["payment request not found"])
-        return record.info()
+        risk = self._store.risk(payment_request_id)  # as the api's GET /payments/{id} gives it to the gateway
+        return record.info().model_copy(update={"risk_score": risk.score if risk else None})
 
     @staticmethod
-    def _required(amount: Decimal, currency: str) -> int:
-        return 2 if amount > DUAL_APPROVAL_LIMIT or currency != "EGP" else 1
+    def _required(amount: Decimal, currency: str, risk_score: float | None = 0.0) -> int:
+        """The real gateway's rule (policy.required_approvers): foreign currency, high or unknown risk, or above
+        the limit means two approvers."""
+        if currency != "EGP" or risk_score is None or risk_score >= HOLD_SCORE:
+            return 2
+        return 2 if amount > DUAL_APPROVAL_LIMIT else 1
 
     def submit_approval(self, req: ApprovalRequest) -> ApprovalResult:
         self.sent.append(req)
@@ -91,7 +97,7 @@ class FakeGateway:
             raise ApprovalRefused(403, ["this approver has already decided on this payment request"])
 
         existing.append(req)
-        required = self._required(payment.amount, payment.currency)
+        required = self._required(payment.amount, payment.currency, payment.risk_score)
         received = sum(d.approve for d in existing)
         if not req.approve:
             status, reasons = ApprovalStatus.REJECTED, ["rejected by approver"]
@@ -112,7 +118,7 @@ class FakeGateway:
             reasons.append(f"payment request is {payment.status.value}, not awaiting execution")
         if any(not d.approve for d in decisions):
             reasons.append("payment request was rejected")
-        required = self._required(payment.amount, payment.currency)
+        required = self._required(payment.amount, payment.currency, payment.risk_score)
         received = sum(d.approve and d.approver_id != payment.creator_id for d in decisions)
         if received < required:
             reasons.append(f"{received} valid approval(s), {required} required")

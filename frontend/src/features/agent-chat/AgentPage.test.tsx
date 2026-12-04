@@ -33,7 +33,7 @@ afterEach(() => vi.unstubAllGlobals())
 describe('assistant page', () => {
   it('sends the question with the user and shows each alert with its reason', async () => {
     const api = installFakeApi()
-    api.signInAs('karim')
+    api.signInAs('admin')
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) =>
       url === '/api/chat' ? new Response(JSON.stringify(REPLY), { status: 200 }) : api.fetchMock(url, init))
     vi.stubGlobal('fetch', fetchMock)
@@ -56,10 +56,10 @@ describe('assistant page', () => {
 
   it('sends a proposed payment for approval through the api', async () => {
     const api = installFakeApi()
-    api.signInAs('sara')
+    api.signInAs('accountant1')
     localStorage.setItem('securefin.lang', 'en')
     renderPage()
-    await userEvent.type(await screen.findByLabelText('Your question'), 'Pay Cairo Net')
+    await userEvent.type(await screen.findByLabelText('Your question'), 'Pay Nile Supply Co.')
     const send = screen.getByRole('button', { name: 'Send' })
     await waitFor(() => expect(send).toBeEnabled())
     await userEvent.click(send)

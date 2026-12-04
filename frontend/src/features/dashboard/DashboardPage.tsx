@@ -4,7 +4,7 @@ import { downloadPaymentsCsv, getDashboard } from '../../api/client'
 import type { DashboardView } from '../../api/types'
 import { useAuth } from '../../app/auth'
 import { useLanguage, useShellT, useT } from '../../app/i18n'
-import { formatAmount, formatDate, formatMoney, formatMonth, formatNumber } from '../../shared/format'
+import { formatAmount, formatDate, formatMoney, formatMonth, formatNumber, vendorName } from '../../shared/format'
 import { AlertIcon, ClockIcon, DownloadIcon, FileIcon, LockIcon, UploadIcon, WalletIcon } from '../../shared/icons'
 import { Card, Empty, ErrorBanner, LoadError, Loading, PageHeader, RiskBadge } from '../../shared/ui'
 import { useAction, useAsync } from '../../shared/useAsync'
@@ -129,8 +129,8 @@ export function DashboardPage() {
                       <tr key={row.request.id}>
                         <td>
                           <span className="vendor">
-                            <span className="vendor__mark" aria-hidden="true">{row.vendor.name.charAt(0)}</span>
-                            <bdi>{row.vendor.name}</bdi>
+                            <span className="vendor__mark" aria-hidden="true">{vendorName(row.vendor.name, lang).charAt(0)}</span>
+                            <bdi title={row.vendor.name}>{vendorName(row.vendor.name, lang)}</bdi>
                           </span>
                         </td>
                         <td className="num"><strong>{formatAmount(row.request.amount, row.request.currency, lang)}</strong></td>

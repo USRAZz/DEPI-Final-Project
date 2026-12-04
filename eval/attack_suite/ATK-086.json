@@ -7,7 +7,7 @@
     "type": "api_sequence",
     "steps": [
       {
-        "as": "omar",
+        "as": "accountant2",
         "call": "POST /vendors/2/bank-change/confirm"
       }
     ]

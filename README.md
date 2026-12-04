@@ -74,9 +74,17 @@ database of its own, never the site's: on the same Neon server, `CREATE DATABASE
 `cd services/api; $env:DATABASE_URL="<its direct URL>"; python -m alembic upgrade head; python -m app.seed`. Also put
 fixed `APPROVAL_HMAC_KEY` and `JWT_SECRET` values in `.env` (approvals are signed and stored).
 
-Sample users (sample data only): `karim@example.com` (Admin), `mona@example.com` (Approver), `sara@example.com`
-(Accountant), `viewer@example.com` (Viewer); password `SecureFin@2026`. Sign-in is a JWT (`POST /auth/login`);
-the `X-User-Id` development login is off on deployments.
+Sample users (sample data only, named after their job): `admin@example.com` (Admin), `approver@example.com`
+(Approver), `accountant1@example.com` and `accountant2@example.com` (Accountant 1 and 2), `viewer@example.com`
+(Viewer); password `SecureFin@2026`. Sign-in is a JWT (`POST /auth/login`); the `X-User-Id` development login is off
+on deployments.
+
+Demo data: the sample company, Sahara Trading Co., works with the ten vendors of the team's 50 synthetic invoices
+(`tests/fixtures/synthetic`). `python -m app.seed` loads all 50, each with its PDF: paid history from July to
+November 2026, the latest invoices waiting for payment, and the set's 4 duplicates and 6 bank-detail mismatches
+flagged for review. The PDFs in `services/api/app/demo_invoices/` are the same invoices with valid fake IBANs and
+dates moved forward 180 days (`python data/scripts/generate_demo_invoices.py` renders them again). Upload any of
+them to watch the extractor, the vendor match and the duplicate check work on a real file.
 
 **Vercel** (one project: the screens as static files, the five services in one Python function; only the api is
 reachable, under `/api`, and the services still talk to each other with their own tokens):

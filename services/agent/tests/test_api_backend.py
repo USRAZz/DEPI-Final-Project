@@ -5,7 +5,7 @@ import pytest
 from app.tools import ApiBackend, Context, ToolRegistry
 from fastapi.testclient import TestClient
 
-INVOICES = [{"id": 412, "vendor_id": 1, "vendor_name": "Nile Paper", "invoice_number": "INV-2026-0412",
+INVOICES = [{"id": 412, "vendor_id": 1, "vendor_name": "Safwa Stationery", "invoice_number": "SF-1037",
              "invoice_date": "2026-10-28", "total_amount": 15400.0, "currency": "EGP", "status": "FLAGGED",
              "category": "materials", "extraction_issues": [], "duplicate_of": 371}]
 RISK = {"invoice_id": 412, "scored": True, "score": 72, "level": "high", "rule_hits": ["DUPLICATE_INVOICE"]}

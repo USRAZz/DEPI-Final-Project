@@ -60,7 +60,7 @@ sample data (`app/store.py`), as before. Both implement `DataStore`, and every a
 ```bash
 export DATABASE_URL=postgresql+psycopg://securefin:change-me@localhost:5432/securefin
 alembic upgrade head              # from services/api
-python -m app.seed                # sample data, only into an empty database
+python -m app.seed                # demo data (our 50 synthetic invoices, app/demo_invoices), only into an empty database
 python -m app.seed --refresh-dates  # sample requests back inside the gateway's 72 h window
 ```
 

@@ -13,6 +13,20 @@ export function formatNumber(value: number, lang: string, fractionDigits = 0) {
   }).format(value)
 }
 
+const ARABIC = /[؀-ۿ]/
+
+/**
+ * Vendor names can be bilingual, "Arabic / English" as Egyptian invoices print them (and as the vendor match
+ * needs them). Show the part in the user's language; a name with one language is shown as it is.
+ */
+export function vendorName(name: string | null | undefined, lang: string): string {
+  if (!name) return ''
+  const parts = name.split(' / ').map((p) => p.trim()).filter(Boolean)
+  if (parts.length !== 2 || ARABIC.test(parts[0]) === ARABIC.test(parts[1])) return name
+  const [arabic, other] = ARABIC.test(parts[0]) ? parts : [parts[1], parts[0]]
+  return lang === 'ar' ? arabic : other
+}
+
 const CURRENCY_AR: Record<Currency, string> = { EGP: 'ج.م', USD: 'دولار', EUR: 'يورو' }
 
 /** Money arrives from the API as a decimal string; it is only converted to a number for display. */

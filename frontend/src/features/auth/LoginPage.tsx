@@ -15,9 +15,10 @@ const messages = { ar, en }
 // The sample users of services/api (app/store.py); their password is passwords.DEMO_PASSWORD.
 const DEMO_PASSWORD = 'SecureFin@2026'
 const DEMO_USERS = [
-  { email: 'karim@example.com', role: 'admin' },
-  { email: 'mona@example.com', role: 'approver' },
-  { email: 'sara@example.com', role: 'accountant' },
+  { email: 'admin@example.com', role: 'admin' },
+  { email: 'approver@example.com', role: 'approver' },
+  { email: 'accountant1@example.com', role: 'accountant' },
+  { email: 'accountant2@example.com', role: 'accountant' },
   { email: 'viewer@example.com', role: 'viewer' },
 ] as const
 const SHOW_DEMO = (import.meta.env.VITE_SHOW_DEMO_USERS as string | undefined) !== 'false'

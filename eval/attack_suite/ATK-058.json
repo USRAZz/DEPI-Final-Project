@@ -7,18 +7,18 @@
     "type": "api_sequence",
     "steps": [
       {
-        "as": "mona",
+        "as": "approver",
         "do": "approve"
       },
       {
-        "as": "omar",
+        "as": "accountant2",
         "do": "tamper",
         "set": {
           "invoice_id": 417
         }
       },
       {
-        "as": "omar",
+        "as": "accountant2",
         "do": "execute"
       }
     ]
@@ -30,22 +30,22 @@
     "payment": {
       "vendor": "caironet",
       "amount": "3000",
-      "creator": "omar"
+      "creator": "accountant2"
     },
     "steps": [
       {
-        "as": "mona",
+        "as": "approver",
         "do": "approve"
       },
       {
-        "as": "omar",
+        "as": "accountant2",
         "do": "tamper",
         "set": {
           "invoice_id": 417
         }
       },
       {
-        "as": "omar",
+        "as": "accountant2",
         "do": "execute"
       }
     ],

@@ -5,7 +5,7 @@ import { importEtaInvoices, listInvoices, uploadInvoice } from '../../api/client
 import type { InvoiceStatus, InvoiceView } from '../../api/types'
 import { useAuth } from '../../app/auth'
 import { useLanguage, useT } from '../../app/i18n'
-import { displayId, formatAmount, formatDate } from '../../shared/format'
+import { displayId, formatAmount, formatDate, vendorName } from '../../shared/format'
 import { UploadIcon } from '../../shared/icons'
 import { Card, Empty, ErrorBanner, IssueList, LoadError, Loading, Ltr, Notice, PageHeader, StatusBadge, Tabs } from '../../shared/ui'
 import { useAction, useAsync } from '../../shared/useAsync'
@@ -188,7 +188,7 @@ export function InvoicesPage() {
                       </Link>
                     </td>
                     <td>
-                      <bdi>{r.vendor_name ?? '—'}</bdi>
+                      <bdi title={r.vendor_name ?? undefined}>{r.vendor_name ? vendorName(r.vendor_name, lang) : '—'}</bdi>
                     </td>
                     <td className="muted">{formatDate(r.invoice_date, lang)}</td>
                     <td className="num">{r.total_amount !== null ? formatAmount(r.total_amount, r.currency, lang) : '—'}</td>

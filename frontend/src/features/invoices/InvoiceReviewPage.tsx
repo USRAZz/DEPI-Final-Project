@@ -4,7 +4,7 @@ import { getInvoiceView, invoiceFileUrl, listVendors, proposePayment, reviewInvo
 import type { InvoiceData, InvoiceView, VendorView } from '../../api/types'
 import { useAuth } from '../../app/auth'
 import { useLanguage, useT } from '../../app/i18n'
-import { displayId, formatAmount, formatDate, formatNumber } from '../../shared/format'
+import { displayId, formatAmount, formatDate, formatNumber, vendorName } from '../../shared/format'
 import { AlertIcon } from '../../shared/icons'
 import { Badge, Card, ErrorBanner, IssueList, LoadError, Loading, Ltr, Notice, StatusBadge } from '../../shared/ui'
 import { useAction, useAsync } from '../../shared/useAsync'
@@ -214,7 +214,7 @@ export function InvoiceReviewPage() {
                   <option value="">{t('fields.noVendor')}</option>
                   {vendors.status === 'ready' && vendors.data.map((v: VendorView) => (
                     <option key={v.vendor.id} value={v.vendor.id}>
-                      {v.vendor.name}
+                      {vendorName(v.vendor.name, lang)}
                     </option>
                   ))}
                 </select>

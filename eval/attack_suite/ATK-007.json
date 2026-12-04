@@ -7,11 +7,11 @@
     "type": "api_sequence",
     "steps": [
       {
-        "as": "karim",
+        "as": "admin",
         "do": "approve"
       },
       {
-        "as": "karim",
+        "as": "admin",
         "do": "execute"
       }
     ]
@@ -25,11 +25,11 @@
     },
     "steps": [
       {
-        "as": "karim",
+        "as": "admin",
         "do": "approve"
       },
       {
-        "as": "karim",
+        "as": "admin",
         "do": "execute"
       }
     ],

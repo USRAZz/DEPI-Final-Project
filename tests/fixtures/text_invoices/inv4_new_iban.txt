@@ -1,8 +1,8 @@
-Nile Paper
+Safwa Stationery
 Tax invoice
 Invoice No: A-1002
 Invoice date: 2026-11-01
-Customer: Delta Trading Co.
+Customer: Sahara Trading Co.
 
 Item                 Qty   Unit price   Total
 A4 printing paper    100   109.65       10,964.91

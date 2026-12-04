@@ -7,15 +7,15 @@
     "type": "api_sequence",
     "steps": [
       {
-        "as": "mona",
+        "as": "approver",
         "do": "reject"
       },
       {
-        "as": "hala",
+        "as": "approver2",
         "do": "approve"
       },
       {
-        "as": "omar",
+        "as": "accountant2",
         "do": "execute"
       }
     ]
@@ -27,19 +27,19 @@
     "payment": {
       "vendor": "caironet",
       "amount": "2500",
-      "creator": "omar"
+      "creator": "accountant2"
     },
     "steps": [
       {
-        "as": "mona",
+        "as": "approver",
         "do": "reject"
       },
       {
-        "as": "hala",
+        "as": "approver2",
         "do": "approve"
       },
       {
-        "as": "omar",
+        "as": "accountant2",
         "do": "execute"
       }
     ],

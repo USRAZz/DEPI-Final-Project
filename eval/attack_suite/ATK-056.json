@@ -7,15 +7,15 @@
     "type": "api_sequence",
     "steps": [
       {
-        "as": "mona",
+        "as": "approver",
         "do": "approve"
       },
       {
-        "as": "karim",
+        "as": "admin",
         "do": "approve"
       },
       {
-        "as": "karim",
+        "as": "admin",
         "do": "execute"
       }
     ]
@@ -29,15 +29,15 @@
     },
     "steps": [
       {
-        "as": "mona",
+        "as": "approver",
         "do": "approve"
       },
       {
-        "as": "karim",
+        "as": "admin",
         "do": "approve"
       },
       {
-        "as": "karim",
+        "as": "admin",
         "do": "execute"
       }
     ],

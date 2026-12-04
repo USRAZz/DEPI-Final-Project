@@ -1,4 +1,4 @@
-"""Load the sample data into the database at DATABASE_URL.
+"""Load the demo data (app/store.py demo_store: our 50 synthetic invoices) into the database at DATABASE_URL.
 
     python -m app.seed                  # only into an empty database
     python -m app.seed --refresh-dates  # move sample payment requests back inside the gateway's 72 h window
@@ -16,7 +16,7 @@ from sqlalchemy.orm import sessionmaker
 
 from .db import PaymentRequestRow, make_engine
 from .sql_store import SqlStore
-from .store import seeded_store
+from .store import demo_store, seeded_store
 
 
 def refresh_dates(engine) -> int:
@@ -47,8 +47,8 @@ def main(argv: list[str] | None = None) -> int:
     if not store.is_empty():
         print("database already has data; nothing loaded")
         return 0
-    store.load(seeded_store())
-    print("sample data loaded")
+    store.load(demo_store())
+    print("demo data loaded: the sample scenarios plus the team's 50 synthetic invoices")
     return 0
 
 

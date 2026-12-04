@@ -14,16 +14,16 @@ from .invoices import router as invoices_router
 from .reimbursements import router as reimbursements_router
 from .risk_features import internal_router
 from .routes import router
-from .store import DataStore, seeded_store
+from .store import DataStore, demo_store
 from .vendors import router as vendors_router
 
 
 def default_store() -> DataStore:
     """PostgreSQL when DATABASE_URL is set (run migrations and `python -m app.seed` first);
-    otherwise the in-memory sample data, for local runs without a database."""
+    otherwise the in-memory demo data, for local runs without a database."""
     url = os.environ.get("DATABASE_URL")
     if not url:
-        return seeded_store()
+        return demo_store()
     from .db import make_engine
     from .sql_store import SqlStore
 

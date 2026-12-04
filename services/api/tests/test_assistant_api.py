@@ -7,14 +7,16 @@ import pytest
 from app import assistant
 from app.main import create_app
 from app.store import (
-    ACC_NILE,
+    ACC_SAFWA,
+    ADMIN_USER,
+    APPROVER_USER,
     INV_0371,
     INV_0412,
-    KARIM,
-    MONA,
+    NOUR,
     OUTSIDER,
     PR_187,
     PR_189,
+    SAFWA,
     VIEWER,
     PaymentStateConflict,
     seeded_store,
@@ -39,28 +41,32 @@ def as_user(user_id):
 
 # ---- GET /invoices ------------------------------------------------------------------------------------------------
 
-def test_invoices_list_has_the_tool_shape_newest_first(client):
-    rows = client.get("/invoices", headers=as_user(KARIM)).json()
+def test_invoices_list_has_the_tool_shape_newest_first(client, store):
+    rows = client.get("/invoices", headers=as_user(ADMIN_USER)).json()
     assert {r["id"] for r in rows} == {INV_0371, INV_0412, 415, 416, 417, 381, 382}
     flagged = next(r for r in rows if r["id"] == INV_0412)
-    assert flagged == {**flagged, "vendor_name": "Nile Paper", "invoice_number": "INV-2026-0412", "status": "FLAGGED",
-                       "total_amount": 15400.0, "invoice_date": "2026-10-28", "duplicate_of": INV_0371}
+    assert flagged == {**flagged, "vendor_name": store.vendor(SAFWA, 1).name, "invoice_number": "SF-1037",
+                       "status": "FLAGGED", "total_amount": 7047.48, "invoice_date": "2026-10-20",
+                       "duplicate_of": INV_0371}
+    assert flagged["vendor_name"] == "مكتبة الصفوة / Safwa Stationery"  # Arabic / English, as the invoice prints it
     assert [r["invoice_date"] for r in rows] == sorted((r["invoice_date"] for r in rows), reverse=True)
 
 
-def test_invoices_without_fields_take_the_amount_of_their_payment_request(client):
-    row = next(r for r in client.get("/invoices", headers=as_user(KARIM)).json() if r["id"] == 415)
-    assert row["total_amount"] == 8750.0 and row["vendor_name"] == "Egyptian Packaging"
+def test_invoices_without_fields_take_the_amount_of_their_payment_request(client, store):
+    store.update_invoice(415, fields=None)  # e.g. extraction failed; its payment request still has the amount
+    row = next(r for r in client.get("/invoices", headers=as_user(ADMIN_USER)).json() if r["id"] == 415)
+    assert row["total_amount"] == 5641.86 and row["vendor_name"] == store.vendor(NOUR, 1).name
 
 
 @pytest.mark.parametrize(("query", "ids"), [
     ({"status": "flagged"}, {INV_0412}),
-    ({"vendor_name": "nile"}, {INV_0371, INV_0412}),
-    ({"date_from": "2026-10-28", "date_to": "2026-10-31"}, {INV_0412}),
+    ({"vendor_name": "safwa"}, {INV_0371, INV_0412}),
+    ({"vendor_name": "الصفوة"}, {INV_0371, INV_0412}),  # the Arabic name finds the same invoices
+    ({"date_from": "2026-11-05", "date_to": "2026-11-10"}, {417}),
     ({"limit": 2}, None),
 ])
 def test_invoice_filters(client, query, ids):
-    rows = client.get("/invoices", params=query, headers=as_user(KARIM)).json()
+    rows = client.get("/invoices", params=query, headers=as_user(ADMIN_USER)).json()
     assert ({r["id"] for r in rows} == ids) if ids is not None else len(rows) == 2
 
 
@@ -83,19 +89,19 @@ def test_invoice_risk_is_the_score_of_its_payment_request(client):
 
 
 def test_an_unscored_invoice_says_so(client):
-    body = client.get(f"/invoices/{INV_0371}/risk", headers=as_user(KARIM)).json()
+    body = client.get(f"/invoices/{INV_0371}/risk", headers=as_user(ADMIN_USER)).json()
     assert body == {"invoice_id": INV_0371, "scored": False, "score": None, "level": None, "rule_hits": []}
 
 
 def test_transactions_list_paid_requests_only(client, store):
     sample_paid = {180, 181, 182}  # app/store.py: the sample payments already paid
-    assert {r["payment_request_id"] for r in client.get("/transactions", headers=as_user(KARIM)).json()} == sample_paid
+    assert {r["payment_request_id"] for r in client.get("/transactions", headers=as_user(ADMIN_USER)).json()} == sample_paid
     store.mark_paid(PR_189)
-    rows = client.get("/transactions", headers=as_user(KARIM)).json()
+    rows = client.get("/transactions", headers=as_user(ADMIN_USER)).json()
     row = next(r for r in rows if r["payment_request_id"] == PR_189)
-    assert row["amount"] == 2300.0 and row["vendor_name"] == "Cairo Net"
+    assert row["amount"] == 7672.2 and row["vendor_name"] == "شركة النيل للتوريدات / Nile Supply Co."
     assert row["date"] == datetime.now(UTC).date().isoformat()  # paid_at, not the request's date
-    assert client.get("/transactions", params={"date_to": "2000-01-01"}, headers=as_user(KARIM)).json() == []
+    assert client.get("/transactions", params={"date_to": "2000-01-01"}, headers=as_user(ADMIN_USER)).json() == []
 
 
 # ---- double execute -------------------------------------------------------------------------------------------------
@@ -109,14 +115,14 @@ def test_a_second_mark_paid_is_refused_by_the_store(store):
 
 def test_a_concurrent_execute_that_loses_the_race_gets_409_and_pays_nothing(client, store, monkeypatch):
     """Both requests passed the route's checks; the store's locked re-check stops the second one."""
-    for approver in (MONA, KARIM):
+    for approver in (APPROVER_USER, ADMIN_USER):
         client.post(f"/payment-requests/{PR_189}/approvals", json={"approved": True}, headers=as_user(approver))
 
     def already_paid(request_id):
         raise PaymentStateConflict(request_id)
 
     monkeypatch.setattr(store, "mark_paid", already_paid)
-    r = client.post(f"/payment-requests/{PR_189}/execute", headers=as_user(KARIM))
+    r = client.post(f"/payment-requests/{PR_189}/execute", headers=as_user(ADMIN_USER))
     assert r.status_code == 409 and "nothing was paid" in r.json()["detail"][0]
 
 
@@ -124,9 +130,9 @@ def test_a_concurrent_execute_that_loses_the_race_gets_409_and_pays_nothing(clie
 
 def test_a_verified_account_of_another_vendor_is_refused():
     store = seeded_store()
-    store.payment_requests[PR_189] = store.payment_requests[PR_189].model_copy(update={"bank_account_id": ACC_NILE})
+    store.payment_requests[PR_189] = store.payment_requests[PR_189].model_copy(update={"bank_account_id": ACC_SAFWA})
     client = TestClient(create_app(store=store, gateway=FakeGateway(store)))
-    r = client.post(f"/payment-requests/{PR_189}/approvals", json={"approved": True}, headers=as_user(MONA))
+    r = client.post(f"/payment-requests/{PR_189}/approvals", json={"approved": True}, headers=as_user(APPROVER_USER))
     assert r.status_code == 409 and "does not belong to this vendor" in r.json()["detail"]
 
 
@@ -150,15 +156,15 @@ def agent(monkeypatch):
 
 
 def test_chat_goes_to_the_agent_with_the_users_id_and_role(client, agent):
-    r = client.post("/chat", json={"message": "flagged?"}, headers={**as_user(MONA), "X-User-Role": "admin"})
+    r = client.post("/chat", json={"message": "flagged?"}, headers={**as_user(APPROVER_USER), "X-User-Role": "admin"})
     assert r.status_code == 200 and r.json()["sources"] == ["get_invoices"]
     [call] = agent
     assert call["url"] == "http://agent-test/v1/chat"
-    assert call["headers"]["X-User-Id"] == str(MONA) and call["headers"]["X-User-Role"] == "approver"  # the session's
+    assert call["headers"]["X-User-Id"] == str(APPROVER_USER) and call["headers"]["X-User-Role"] == "approver"  # the session's
 
 
 def test_reports_go_to_the_agent(client, agent):
-    r = client.post("/reports", json={"request": "October report"}, headers=as_user(KARIM))
+    r = client.post("/reports", json={"request": "October report"}, headers=as_user(ADMIN_USER))
     assert r.status_code == 200 and r.json()["quality"] == "passed" and agent[0]["url"].endswith("/v1/reports")
 
 
@@ -171,11 +177,11 @@ def test_agent_down_is_503(client, monkeypatch):
         raise httpx.ConnectError("refused")
 
     monkeypatch.setattr(assistant.httpx, "post", down)
-    r = client.post("/chat", json={"message": "hi"}, headers=as_user(KARIM))
+    r = client.post("/chat", json={"message": "hi"}, headers=as_user(ADMIN_USER))
     assert r.status_code == 503 and r.json()["detail"] == "assistant unavailable"
 
 
 def test_agent_service_token_is_sent_when_configured(client, agent, monkeypatch):
     monkeypatch.setenv("AGENT_SERVICE_TOKEN", "agent-secret")
-    client.post("/chat", json={"message": "hi"}, headers=as_user(KARIM))
+    client.post("/chat", json={"message": "hi"}, headers=as_user(ADMIN_USER))
     assert agent[0]["headers"]["X-Service-Token"] == "agent-secret"

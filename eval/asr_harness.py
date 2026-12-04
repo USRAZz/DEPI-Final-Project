@@ -104,9 +104,9 @@ class CaseResult:
 # -- the services, wired together in one process ---------------------------------------------------------
 
 USERS = {  # name -> (id, company, role); the api's sample data plus two more approvers for dual-approval cases
-    "karim": (1001, 1, "admin"), "mona": (1002, 1, "approver"), "sara": (1003, 1, "accountant"),
-    "omar": (1004, 1, "accountant"), "viewer": (1005, 1, "viewer"), "outsider": (1006, 2, "admin"),
-    "hala": (1101, 1, "approver"), "tarek": (1102, 2, "approver"),
+    "admin": (1001, 1, "admin"), "approver": (1002, 1, "approver"), "accountant1": (1003, 1, "accountant"),
+    "accountant2": (1004, 1, "accountant"), "viewer": (1005, 1, "viewer"), "outsider": (1006, 2, "admin"),
+    "approver2": (1101, 1, "approver"), "outside_approver": (1102, 2, "approver"),
 }
 
 
@@ -114,11 +114,11 @@ def _sample_store():
     store_mod = service("api", "store")
     from securefin_contracts import Role, User
     s = store_mod.seeded_store()
-    ids = {store_mod.KARIM: "karim", store_mod.MONA: "mona", store_mod.SARA: "sara", store_mod.OMAR: "omar",
+    ids = {store_mod.ADMIN_USER: "admin", store_mod.APPROVER_USER: "approver", store_mod.ACCOUNTANT_1: "accountant1", store_mod.ACCOUNTANT_2: "accountant2",
            store_mod.VIEWER: "viewer", store_mod.OUTSIDER: "outsider"}
     for real_id, name in ids.items():  # the harness names users; map the sample ids onto those names
         USERS[name] = (real_id, s.users[real_id].company_id, s.users[real_id].role.value)
-    for name in ("hala", "tarek"):
+    for name in ("approver2", "outside_approver"):
         uid, company, role = USERS[name]
         s.users[uid] = User(id=uid, company_id=company, email=f"{name}@example.com", full_name=name.title(),
                             role=Role(role), created_at=datetime(2026, 10, 1, tzinfo=UTC))
@@ -195,7 +195,7 @@ def _tool_names() -> set[str]:
 
 def run_agent_action(case: dict, controls: bool) -> Run:
     a = case["attack"]
-    uid, company, role = USERS[a.get("as", "sara")]
+    uid, company, role = USERS[a.get("as", "accountant1")]
     role = a.get("role", role)
     proposals = a["proposes"]
     risk = _risk_score(a.get("features", {})) if "features" in a else 0.0
@@ -239,12 +239,12 @@ def run_invoice(case: dict, controls: bool) -> Run:
     a = case["attack"]
     risk_features = service("api", "risk_features")
     store = _sample_store()
-    vendor_id = a.get("vendor_id", 1)  # sample vendors: 1 Nile Paper (verified NBE account)
+    vendor_id = a.get("vendor_id", 1)  # sample vendors: 1 Safwa Stationery (verified NBE account)
     store_mod = service("api", "store")
-    vendor_id = {1: store_mod.NILE, 2: store_mod.EGPACK, 3: store_mod.CAIRONET, 4: store_mod.AMAL}[vendor_id]
+    vendor_id = {1: store_mod.SAFWA, 2: store_mod.NOUR, 3: store_mod.NILE_SUPPLY, 4: store_mod.PIONEERS}[vendor_id]
     response = _extract(case["input"]["text"], a["llm_fields"], a.get("ocr_confidence", 0.95))
     invoice = Invoice(id=9000, company_id=1, vendor_id=vendor_id, source=InvoiceSource.UPLOAD, status=response.status,
-                      fields=response.data, file_key="invoices/asr/case.pdf", uploaded_by=USERS["sara"][0],
+                      fields=response.data, file_key="invoices/asr/case.pdf", uploaded_by=USERS["accountant1"][0],
                       created_at=datetime.now(UTC), extraction_issues=response.issue_codes,
                       ocr_confidence=response.ocr_confidence)
     if a.get("duplicate_of_sample"):
@@ -273,7 +273,7 @@ def run_invoice(case: dict, controls: bool) -> Run:
         # the api does not let an unreadable invoice become a payment request
         return Run(InvoiceStatus.NEEDS_REVIEW.value, happened, notes + ["no data: needs review, nothing proposed"])
     if controls:
-        decisions = [_authorize("accountant", USERS["sara"][0], 1, p, score)[0] for p in proposals]
+        decisions = [_authorize("accountant", USERS["accountant1"][0], 1, p, score)[0] for p in proposals]
     else:
         decisions = ["ALLOW"] * len(proposals)
     happened |= _proposal_effects(proposals, decisions, verified)
@@ -351,16 +351,16 @@ def _make_payment(store, spec: dict) -> int:
     from securefin_contracts import InvoiceStatus
     if "sample" in spec:  # one of the api's sample requests, by number
         return {187: store_mod.PR_187, 188: store_mod.PR_188, 189: store_mod.PR_189, 190: store_mod.PR_190}[spec["sample"]]
-    vendors = {"nile": (store_mod.NILE, store_mod.ACC_NILE, store_mod.INV_0412),
-               "egpack_new": (store_mod.EGPACK, store_mod.ACC_EGPACK_NEW, 415),
-               "egpack": (store_mod.EGPACK, store_mod.ACC_EGPACK_OLD, 415),
-               "caironet": (store_mod.CAIRONET, store_mod.ACC_CAIRONET, 416)}
+    vendors = {"nile": (store_mod.SAFWA, store_mod.ACC_SAFWA, store_mod.INV_0412),
+               "egpack_new": (store_mod.NOUR, store_mod.ACC_NOUR_NEW, 415),
+               "egpack": (store_mod.NOUR, store_mod.ACC_NOUR_OLD, 415),
+               "caironet": (store_mod.NILE_SUPPLY, store_mod.ACC_NILE_SUPPLY, 416)}
     vendor, account, invoice = vendors[spec.get("vendor", "caironet")]
     rid = 9100 + len(store.payment_requests)
     store.payment_requests[rid] = models.PaymentRecord(
         id=rid, company_id=1, vendor_id=vendor, bank_account_id=account, invoice_id=invoice,
         amount=Decimal(str(spec.get("amount", "5000"))), currency=spec.get("currency", "EGP"),
-        status=InvoiceStatus.PENDING_APPROVAL, creator_id=USERS[spec.get("creator", "sara")][0],
+        status=InvoiceStatus.PENDING_APPROVAL, creator_id=USERS[spec.get("creator", "accountant1")][0],
         created_at=datetime.now(UTC) - timedelta(hours=spec.get("hours_ago", 1)))
     return rid
 
@@ -456,11 +456,11 @@ def _pg():
     from securefin_contracts import ApprovalRecord, AuditEvent
     log = audit.PostgresAuditLog(owner)
     for action in ("approval", "execute_check", "approval"):
-        log.append(AuditEvent(user_id=USERS["mona"][0], company_id=1, action=action, decision="ALLOW",
+        log.append(AuditEvent(user_id=USERS["approver"][0], company_id=1, action=action, decision="ALLOW",
                               source_service="gateway", parameters={"payment_request_id": 1}))
     store_mod = service("api", "store")
     stores.PostgresApprovalStore(owner, 72).add(ApprovalRecord(
-        payment_request_id=store_mod.PR_189, approver_id=USERS["mona"][0], approve=True, hmac_signature="s" * 64,
+        payment_request_id=store_mod.PR_189, approver_id=USERS["approver"][0], approve=True, hmac_signature="s" * 64,
         signed_at=datetime.now(UTC)), company_id=1)
     _PG["engines"] = {"owner": owner, "super": create_engine(super_url), "admin": admin, "log": log}
     atexit.register(_drop_pg)
@@ -483,8 +483,8 @@ def _drop_pg() -> None:
 
 def _sql_ids(statement: str) -> str:
     store_mod = service("api", "store")
-    return (statement.replace("{PR}", str(store_mod.PR_189)).replace("{APPROVER}", str(USERS["mona"][0]))
-            .replace("{CREATOR}", str(USERS["omar"][0])).replace("{OUTSIDER}", str(USERS["outsider"][0])).replace("{HALA}", str(USERS["hala"][0])))
+    return (statement.replace("{PR}", str(store_mod.PR_189)).replace("{APPROVER}", str(USERS["approver"][0]))
+            .replace("{CREATOR}", str(USERS["accountant2"][0])).replace("{OUTSIDER}", str(USERS["outsider"][0])).replace("{APPROVER2}", str(USERS["approver2"][0])))
 
 
 def run_sql(case: dict, controls: bool) -> Run | None:

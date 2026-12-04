@@ -4,7 +4,7 @@ import { confirmBankChange, getBankChange, rejectBankChange, requestBankChange }
 import type { AccountView } from '../../api/types'
 import { useAuth } from '../../app/auth'
 import { useLanguage, useShellT, useT } from '../../app/i18n'
-import { formatNumber, maskIban } from '../../shared/format'
+import { formatNumber, maskIban, vendorName } from '../../shared/format'
 import { Badge, Card, ErrorBanner, LoadError, Loading, Ltr, Notice } from '../../shared/ui'
 import { useAction, useAsync } from '../../shared/useAsync'
 import ar from './locales/ar.json'
@@ -96,7 +96,7 @@ export function BankChangePage() {
   const header = (
     <div className="page__head">
       <h1 className="page__title">
-        {t('title')} · <bdi>{vendor.name}</bdi> {proposed && <Badge tone="warn">{t('onHold')}</Badge>}
+        {t('title')} · <bdi title={vendor.name}>{vendorName(vendor.name, lang)}</bdi> {proposed && <Badge tone="warn">{t('onHold')}</Badge>}
       </h1>
       <Link to="/vendors" className="link small">
         {t('back')}
@@ -145,7 +145,7 @@ export function BankChangePage() {
         <div className="card__head">
           <div>
             <span className="muted">{t('vendor')}</span>
-            <div className="vendor-name"><bdi>{vendor.name}</bdi></div>
+            <div className="vendor-name"><bdi title={vendor.name}>{vendorName(vendor.name, lang)}</bdi></div>
             <span className="muted small">{t('requestedBy', { name: requestedBy?.full_name ?? '—' })}</span>
           </div>
           <div className="hold" role="timer" aria-live="off">

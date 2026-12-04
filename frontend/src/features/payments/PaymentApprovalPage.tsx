@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { decidePaymentRequest, executePaymentRequest, getPaymentRequest } from '../../api/client'
 import { useAuth } from '../../app/auth'
 import { useLanguage, useShellT, useT } from '../../app/i18n'
-import { displayId, formatAmount, formatDateTime, formatNumber, maskIban } from '../../shared/format'
+import { displayId, formatAmount, formatDateTime, formatNumber, maskIban, vendorName } from '../../shared/format'
 import { ApprovalBadge, Card, ErrorBanner, LoadError, Loading, Ltr, Notice, RiskBadge, StatusBadge } from '../../shared/ui'
 import { useAction, useAsync } from '../../shared/useAsync'
 import ar from './locales/ar.json'
@@ -67,7 +67,7 @@ export function PaymentApprovalPage() {
             <div className="card__head" style={{ alignItems: 'flex-end' }}>
               <div>
                 <span className="muted">{t('payTo')}</span>
-                <div className="vendor-name"><bdi>{vendor.name}</bdi></div>
+                <div className="vendor-name"><bdi title={vendor.name}>{vendorName(vendor.name, lang)}</bdi></div>
               </div>
               <span className="amount-lg">{amount}</span>
             </div>

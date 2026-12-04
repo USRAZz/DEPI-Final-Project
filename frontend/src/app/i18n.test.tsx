@@ -30,7 +30,7 @@ describe('useT', () => {
 
   it('fills placeholders', () => {
     const { result } = setup()
-    expect(result.current.t('hello', { name: 'Sara' })).toBe('أهلا Sara')
+    expect(result.current.t('hello', { name: 'Accountant 1' })).toBe('أهلا Accountant 1')
   })
 
   it('falls back to English, then the default value, then the key', () => {
