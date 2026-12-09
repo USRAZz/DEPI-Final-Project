@@ -203,3 +203,31 @@ def test_llm_check_reports_each_provider(env, monkeypatch, capsys):
     assert code == 0 and "openrouter:openrouter/free -> openai:gpt-4o-mini" in out
     assert "free quota used up, comes back by itself in 1h 0m" in out and "OK, answered by gpt-4o-mini" in out
     assert "test-or" not in out and "test-oa" not in out  # keys never printed
+
+
+class _Empty:
+    """A reasoning model that spent every token thinking: no text, finish_reason 'length'."""
+    def __init__(self, model):
+        self.model = model
+        self.choices = [type("C", (), {"message": type("M", (), {"content": ""})(), "finish_reason": "length"})()]
+        self.usage = None
+
+
+def test_an_empty_reply_moves_to_the_next_provider(env):
+    llm = llm_mod.get_llm("agent")
+    sent = []
+    llm.client.chat.completions.create = lambda **kw: (sent.append("openrouter"), _Empty(kw["model"]))[1]
+    llm.fallbacks[0].client.chat.completions.create = lambda **kw: (sent.append("openai"), _Resp(kw["model"]))[1]
+    assert llm.chat([{"role": "user", "content": "hi"}]) == "ok"
+    assert sent == ["openrouter", "openai"]
+    assert llm_mod._quota_until == {}  # an empty reply is not a used-up quota: nothing is skipped later
+
+
+def test_empty_everywhere_still_raises_the_empty_reply_error(env):
+    llm = llm_mod.get_llm("agent")
+    for c in [llm, *llm.fallbacks]:
+        c.client.chat.completions.create = lambda **kw: _Empty(kw["model"])
+    with pytest.raises(llm_mod.EmptyReplyError):
+        llm.chat([{"role": "user", "content": "hi"}])
+    with pytest.raises(llm_mod.StructuredOutputError):  # old handlers still catch it
+        llm.chat([{"role": "user", "content": "hi"}])

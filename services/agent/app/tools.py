@@ -22,6 +22,8 @@ def _filter(rows: list[dict], date_key: str, f: dict) -> list[dict]:
     for r in sorted(rows, key=lambda r: r[date_key], reverse=True):
         if f.get("vendor_name") and str(f["vendor_name"]).lower() not in r.get("vendor_name", "").lower():
             continue
+        if f.get("invoice_number") and str(f["invoice_number"]).lower() not in str(r.get("invoice_number") or "").lower():
+            continue
         if f.get("status") and str(f["status"]).upper() != str(r.get("status", "")).upper():
             continue
         if f.get("date_from") and r[date_key] < f["date_from"]:
@@ -36,15 +38,15 @@ class MockBackend:
     # Integer ids, like the real api. vendor_id lets the assistant fill a valid create_payment_request proposal.
     INVOICES = [
         {"id": 1, "vendor_id": 1, "vendor_name": "Nile Office Supplies", "invoice_number": "A-1001",
-         "invoice_date": "2026-10-03", "total_amount": 12500.0, "currency": "EGP", "status": "READY",
+         "invoice_date": "2026-10-03", "total_amount": 12500.0, "currency": "EGP", "status": "VALIDATED",
          "category": "office_supplies"},
         {"id": 2, "vendor_id": 2, "vendor_name": "Delta Telecom", "invoice_number": "7781", "invoice_date": "2026-10-10",
-         "total_amount": 3400.0, "currency": "EGP", "status": "READY", "category": "utilities"},
+         "total_amount": 3400.0, "currency": "EGP", "status": "VALIDATED", "category": "utilities"},
         {"id": 3, "vendor_id": 1, "vendor_name": "Nile Office Supplies", "invoice_number": "A-1001",
          "invoice_date": "2026-10-12", "total_amount": 12500.0, "currency": "EGP", "status": "FLAGGED",
          "category": "office_supplies"},
         {"id": 4, "vendor_id": 3, "vendor_name": "Cairo Cloud Hosting", "invoice_number": "CH-55",
-         "invoice_date": "2026-09-28", "total_amount": 48000.0, "currency": "EGP", "status": "READY",
+         "invoice_date": "2026-09-28", "total_amount": 48000.0, "currency": "EGP", "status": "VALIDATED",
          "category": "software"},
         # Flagged by the invoice reader (subtotal + tax != total), not by a duplicate: a second kind of alert.
         {"id": 5, "vendor_id": 4, "vendor_name": "Giza Print House", "invoice_number": "GP-310",
@@ -159,16 +161,28 @@ class Tool:
     fn: Callable[..., Any]
 
 
+# Words a model may still use for "ready to pay"; the api knows only VALIDATED (asking it for READY found nothing:
+# "no invoice is ready" while 26 were, seen live 2026-12-09).
+_STATUS_ALIASES = {"READY": "VALIDATED", "READY_FOR_PAYMENT": "VALIDATED", "APPROVED": "VALIDATED",
+                   "NEEDS_REVIEW": "NEEDS-REVIEW", "PAID": "PAID_SIMULATED", "PENDING": "PENDING_APPROVAL"}
+
+
+def _status_words(filters: dict) -> dict:
+    status = str(filters.get("status") or "").strip().upper()
+    return {**filters, "status": _STATUS_ALIASES.get(status, status)} if status else filters
+
+
 class ToolRegistry:
     def __init__(self, backend=None):
         b = self.backend = backend or get_backend()
         self.calls: list[tuple[str, dict, Any]] = []  # (tool, args, result) of this request, for alerts and sources
         self._tools: dict[str, Tool] = {}
         self.add("get_invoices", "List invoices of the company, newest first.",
-                 {"vendor_name": "optional text",
-                  "status": "optional: FLAGGED | VALIDATED | NEEDS-REVIEW | PENDING_APPROVAL | PAID_SIMULATED | READY",
+                 {"invoice_number": "optional, e.g. SF-1037 (also finds its duplicates)", "vendor_name": "optional text",
+                  "status": "optional: VALIDATED (checked, ready for a payment request) | FLAGGED | NEEDS-REVIEW | "
+                            "PENDING_APPROVAL | PAID_SIMULATED",
                   "date_from": "optional YYYY-MM-DD", "date_to": "optional YYYY-MM-DD", "limit": "optional max rows"},
-                 lambda ctx, **f: b.get_invoices(ctx, f))
+                 lambda ctx, **f: b.get_invoices(ctx, _status_words(f)))
         self.add("get_transactions", "List payments made in a date range.",
                  {"date_from": "optional YYYY-MM-DD", "date_to": "optional YYYY-MM-DD"},
                  lambda ctx, **kw: b.get_transactions(ctx, kw.get("date_from"), kw.get("date_to")))

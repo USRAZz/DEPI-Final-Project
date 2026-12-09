@@ -274,8 +274,12 @@ def test_vision_ocr_is_refused_unless_allowed(monkeypatch):
         ocr._vision(Image.new("RGB", (40, 40), "white"))
 
 
-def test_output_the_provider_rejects_goes_to_the_next_model(monkeypatch):
-    """Groq's 400 json_validate_failed is the model's fault, not the request's: the fallback model answers."""
+@pytest.mark.parametrize("message", [
+    "Error code: 400 - Failed to validate JSON. See 'failed_generation'",
+    "Error code: 400 - Tool choice is none, but model called a tool",  # gpt-oss invents a tool call
+])
+def test_output_the_provider_rejects_goes_to_the_next_model(monkeypatch, message):
+    """Groq's 400 for the model's own bad output is the model's fault, not the request's: the fallback model answers."""
     from types import SimpleNamespace
 
     import httpx
@@ -287,7 +291,7 @@ def test_output_the_provider_rejects_goes_to_the_next_model(monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "k")
     first, second = LLM("groq", "model-a"), LLM("groq", "model-b")
     first.fallbacks = [second]
-    rejected = BadRequestError("Error code: 400 - Failed to validate JSON. See 'failed_generation'",
+    rejected = BadRequestError(message,
                                response=httpx.Response(400, request=httpx.Request("POST", "http://x")), body=None)
 
     def refuse(kw):
