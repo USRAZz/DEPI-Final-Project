@@ -76,10 +76,11 @@ def process_invoice(path, *, invoice_id: str | None = None, llm_extract=None, ll
     seen = _SEEN if seen is None else seen
     budget = Budget(max_tokens=int(os.getenv("INVOICE_MAX_TOKENS", "12000")),
                     max_seconds=float(os.getenv("INVOICE_MAX_SECONDS", "90")))
+    started = time.perf_counter()  # the whole invoice, OCR included (reported as `seconds`)
 
     def result(status, **kw):
         return ExtractionResult(status=status, usage={"tokens": budget.tokens},
-                                seconds=round(time.perf_counter() - budget.started, 2), **kw)
+                                seconds=round(time.perf_counter() - started, 2), **kw)
 
     # 1) OCR: plain code
     try:
@@ -89,6 +90,8 @@ def process_invoice(path, *, invoice_id: str | None = None, llm_extract=None, ll
         return result("FAILED", issues=[f"OCR failed: {e}"], issue_codes=["OCR_FAILED"])
     if len(text.strip()) < 20:
         return result("FAILED", issues=["OCR returned almost no text"], issue_codes=["OCR_FAILED"], ocr_chars=len(text))
+    # The LLM time budget counts from here: a slow first OCR (model load or download) must not eat the LLM's time.
+    budget.started = time.perf_counter()
 
     # IBAN and tax id are read by code and masked out of the text: they never reach the LLM provider.
     ibans, tax_ids = find_ibans(text), find_tax_ids(text)

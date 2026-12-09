@@ -64,7 +64,8 @@ def upload_caller(
     """n8n's token is accepted here and nowhere else; everyone else needs a signed-in Accountant or Admin."""
     if x_service_token is not None:
         expected = os.environ.get("N8N_INTAKE_TOKEN", "")
-        if not expected or expected == "change-me" or \
+        # same rule as the ops and agent tokens: this one uploads into any company, so a weak value keeps it closed
+        if len(expected) < 32 or expected.startswith("change-me") or \
                 not hmac.compare_digest(x_service_token.encode(), expected.encode()):
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid intake token")
         if x_company_id is None or store.company(x_company_id) is None:
@@ -352,7 +353,7 @@ def review_invoice(invoice_id: int, body: ReviewIn, user: FinanceDep, store: Sto
         changes["status"] = InvoiceStatus.VALIDATED
         # read and confirmed by a person: the "could not be read" notes no longer apply
         cleared = {"UNKNOWN_VENDOR", "LLM_UNAVAILABLE", "EXTRACTOR_UNAVAILABLE", "OCR_FAILED",
-                   "EXTRACTION_FAILED"} |({"POSSIBLE_DUPLICATE"} if body.action == "not_duplicate" else set())
+                   "EXTRACTION_FAILED", "REREAD_FAILED"} |({"POSSIBLE_DUPLICATE"} if body.action == "not_duplicate" else set())
         changes["extraction_issues"] = [c for c in invoice.extraction_issues if c not in cleared]
     # recorded before the change, and required: no review without its audit entry (fail closed)
     record_event(gateway, user, "invoice_review", body.action,

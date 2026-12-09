@@ -1,4 +1,5 @@
 """Reports (pattern ④) and Jev model routing. Offline: every LLM role is a scripted fake, nothing leaves the process."""
+import json
 from datetime import date
 
 import app.main as main
@@ -319,6 +320,68 @@ def test_invoices_not_read_yet_are_not_spending():
             "payments": [], "paid_invoice_ids": set()}
     d = date(2026, 12, 1)
     vendors = reports.compute_facts("top_vendors", data, None, None, d, d)["vendors"]
-    assert vendors == [{"vendor": "Nile Supply Co.", "total": 2300, "invoices": 1, "share_pct": 100.0}]
+    assert vendors == [{"vendor": "Nile Supply Co.", "invoiced_total": 2300, "invoices": 1, "share_pct": 100.0}]
     summary = reports.compute_facts("spending_summary", data, None, None, d, d)
     assert summary["invoices_count"] == 1 and summary["invoices_not_read_yet"] == 2
+
+
+def test_an_unread_invoice_in_the_alerts_has_no_amount_not_zero():
+    """Invoice 721 case: the reader failed, so the alert must say 'not read yet', never 'total 0'."""
+    class Backend:
+        def get_risk_score(self, ctx, invoice_id):
+            return {"level": "low", "rule_hits": []}
+
+    data = {"invoices": [{"id": 721, "invoice_number": None, "vendor_name": None, "total_amount": None,
+                          "currency": None, "status": "NEEDS_REVIEW", "extraction_issues": ["EXTRACTION_FAILED"]}],
+            "payments": [], "paid_invoice_ids": set()}
+    d = date(2026, 12, 1)
+    row = reports.compute_facts("anomalies", data, Backend(), None, d, d, "ar")["flagged"][0]
+    assert row["invoice_total"] is None
+    assert any("لسه متقريتش" in r for r in row["reasons"]) and any("دخّلها بإيدك" in r for r in row["reasons"])
+    text = reports.template_section("anomalies", {"flagged": [row]}, "ar")  # the no-AI wording must not crash on it
+    assert "#721" in text and "المبلغ لسه متقريش" in text and "0 جنيه" not in text
+
+
+
+def test_vendor_amounts_are_labelled_as_invoiced_not_paid():
+    data = {"invoices": [{"id": 1, "vendor_name": "Nile Supply Co.", "total_amount": "2300.00", "currency": "EGP"}],
+            "payments": [], "paid_invoice_ids": set()}
+    d = date(2026, 12, 1)
+    f = reports.compute_facts("top_vendors", data, None, None, d, d, "ar")
+    assert "paid" not in json.dumps(f) and "مش مدفوعات" in f["amounts_are"] and "total" not in f["vendors"][0]
+
+
+def test_alert_rows_carry_status_and_risk_in_words_not_codes():
+    class Backend:
+        def get_risk_score(self, ctx, invoice_id):
+            return {"level": "high", "rule_hits": ["VENDOR_ACCOUNT_MISMATCH"]}
+
+    data = {"invoices": [{"id": 5, "invoice_number": "SYN3-2026020", "vendor_name": "Rawabi", "total_amount": "18257.10",
+                          "currency": "EGP", "status": "NEEDS-REVIEW", "extraction_issues": []}],
+            "payments": [], "paid_invoice_ids": set()}
+    d = date(2026, 12, 1)
+    row = reports.compute_facts("anomalies", data, Backend(), None, d, d, "ar")["flagged"][0]
+    assert row["status_text"] == "محتاجة مراجعة من حد" and row["risk_text"] == "مخاطر عالية"
+    assert "status" not in row and "risk_level" not in row and "NEEDS-REVIEW" not in json.dumps(row, ensure_ascii=False)
+
+
+@pytest.mark.parametrize("leak", ["الفاتورة في حالة NEEDS-REVIEW.", "فيها BANK_ACCOUNT_MISMATCH.", "الفاتورة FLAGGED."])
+def test_a_draft_with_a_raw_code_goes_back_to_the_writer(leak):
+    d = date(2026, 12, 1)
+    facts = {"anomalies": {"flagged": [{"invoice_id": 5, "invoice_number": "SYN3-2026020", "vendor": "ACME TRADING-CO"}]}}
+    draft = reports.Draft(title="تقرير", summary="ملخص الفواتير.", sections=[
+        reports.DraftSection(key="anomalies", heading="التنبيهات", body=f"الفاتورة SYN3-2026020 من ACME TRADING-CO. {leak}")])
+    assert any("codes in the text" in p for p in reports.check_draft(draft, ["anomalies"], facts, "ar", d, d))
+    ok = draft.model_copy(update={"sections": [reports.DraftSection(
+        key="anomalies", heading="التنبيهات", body="الفاتورة SYN3-2026020 من ACME TRADING-CO محتاجة مراجعة.")]})
+    assert not any("codes in the text" in p for p in reports.check_draft(ok, ["anomalies"], facts, "ar", d, d))
+
+
+@pytest.mark.parametrize("code", ["BANK_ACCOUNT_MISMATCH", "UNKNOWN_VENDOR", "EXTRACTOR_UNAVAILABLE", "LLM_UNAVAILABLE", "REREAD_FAILED",
+                                  "OCR_FAILED", "LOW_CONFIDENCE", "AMOUNT_ABOVE_VENDOR_AVERAGE",
+                                  "FIRST_PAYMENT_THIS_QUARTER"])
+def test_invoice_and_risk_codes_have_words_without_the_code(code):
+    """A reason with the raw code in it fights the 'no codes in the text' rule (seen live on BANK_ACCOUNT_MISMATCH)."""
+    from app.explain import meaning
+    for lang in ("ar", "en"):
+        assert code not in meaning(code, lang)

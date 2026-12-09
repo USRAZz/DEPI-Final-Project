@@ -41,7 +41,7 @@ describe('sign-in', () => {
     renderAt('/')
     await userEvent.click(await screen.findByRole('button', { name: /accountant1@example.com/ }))
     await userEvent.click(screen.getByRole('button', { name: 'دخول' }))
-    expect(await screen.findByRole('heading', { name: 'لوحة التحكم' })).toBeInTheDocument()
+    expect(await within(await screen.findByRole('navigation', { name: 'القائمة الرئيسية' })).findByRole('link', { name: 'الرئيسية', current: 'page' })).toBeInTheDocument()
     expect(localStorage.getItem('token')).toBe('token-3')
     // every later call carries the JWT
     await waitFor(() => expect(api.calls.find((c) => c.path === '/dashboard')?.headers.Authorization).toBe('Bearer token-3'))
@@ -58,7 +58,8 @@ describe('sign-in', () => {
   it('signs out', async () => {
     api.signInAs('admin')
     renderAt('/')
-    await userEvent.click(await screen.findByRole('button', { name: 'تسجيل الخروج' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'قائمة الحساب' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'تسجيل الخروج' }))
     expect(await screen.findByRole('heading', { name: 'تسجيل الدخول' })).toBeInTheDocument()
     expect(localStorage.getItem('token')).toBeNull()
   })
@@ -68,20 +69,22 @@ describe('app shell', () => {
   it('opens in Arabic and switches to English', async () => {
     api.signInAs('admin')
     renderAt('/')
-    expect(await screen.findByRole('heading', { name: 'لوحة التحكم' })).toBeInTheDocument()
+    expect(await within(await screen.findByRole('navigation', { name: 'القائمة الرئيسية' })).findByRole('link', { name: 'الرئيسية', current: 'page' })).toBeInTheDocument()
     expect(document.documentElement.dir).toBe('rtl')
-    await userEvent.click(screen.getByRole('button', { name: 'English' }))
-    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'قائمة الحساب' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'English' }))
+    expect(await within(await screen.findByRole('navigation', { name: 'Main menu' })).findByRole('link', { name: 'Home', current: 'page' })).toBeInTheDocument()
     expect(document.documentElement.dir).toBe('ltr')
   })
 
   it('shows the company from the api and the dashboard numbers from the api', async () => {
     api.signInAs('admin')
     renderAt('/')
-    expect(await screen.findByText('Sahara Trading Co.')).toBeInTheDocument()
+    expect(await screen.findByText('القافلة للتجارة والتوريدات')).toBeInTheDocument()
     expect(await screen.findByText('Safwa Stationery')).toBeInTheDocument()
-    expect(screen.getByText('٨٬٨٠٠٫٠٠ ج.م')).toBeInTheDocument()
-    expect(screen.getAllByRole('link', { name: 'مراجعة' })).toHaveLength(1)
+    expect(document.querySelector('.metric__value')).toHaveTextContent('٨٬٨٠٠')
+    // the admin did not create PR-0187, so it is the admin's turn to sign it
+    expect(screen.getAllByRole('link', { name: 'راجِع ووقّع' })).toHaveLength(1)
   })
 
   it('hides pages a role may not open', async () => {
@@ -89,13 +92,20 @@ describe('app shell', () => {
     renderAt('/')
     const nav = await screen.findByRole('navigation', { name: 'القائمة الرئيسية' })
     await within(nav).findByRole('link', { name: 'الفواتير' })
-    expect(within(nav).queryByRole('link', { name: 'سجل المراجعة' })).not.toBeInTheDocument()
-    expect(within(nav).getByRole('link', { name: 'لوحة الأمان' })).toBeInTheDocument()
+    // Control is the admin's, the audit log the admin's and approver's: a viewer sees neither
+    expect(within(nav).queryByRole('link', { name: 'الرقابة' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'قائمة الحساب' }))
+    expect(screen.queryByRole('menuitem', { name: 'الرقابة' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'سجل المراجعة' })).not.toBeInTheDocument()
   })
 
-  it('refuses a page the role may not open', async () => {
-    api.signInAs('viewer')
-    renderAt('/audit')
+  it.each([
+    ['viewer', '/audit'],
+    ['accountant1', '/audit'], // accountants prepare the payments the log records
+    ['approver', '/security'], // Control is the admin's
+  ] as const)('refuses a page the role may not open (%s on %s)', async (role, path) => {
+    api.signInAs(role)
+    renderAt(path)
     expect(await screen.findByText('الصفحة دي مش متاحة لدورك.')).toBeInTheDocument()
   })
 

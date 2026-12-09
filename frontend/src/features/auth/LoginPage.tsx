@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom'
 import { login, signup } from '../../api/client'
 import { useAuth } from '../../app/auth'
 import { useLanguage, useShellT, useT } from '../../app/i18n'
-import { GlobeIcon, ShieldIcon } from '../../shared/icons'
+import { Logo } from '../../shared/brand'
+import { GlobeIcon } from '../../shared/icons'
 import { ErrorBanner } from '../../shared/ui'
 import { useAction } from '../../shared/useAsync'
 import ar from './locales/ar.json'
@@ -30,12 +31,7 @@ function AuthShell({ children }: { children: ReactNode }) {
   return (
     <div className="auth">
       <aside className="auth__side">
-        <div className="sidebar__brand">
-          <span className="sidebar__mark">
-            <ShieldIcon size={18} />
-          </span>
-          <span>{shell('appName')}</span>
-        </div>
+        <Logo name={shell('appName')} />
         <div className="auth__pitch">
           <h2>{t('pitch.title')}</h2>
           <ul>

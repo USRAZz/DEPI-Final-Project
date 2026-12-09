@@ -279,6 +279,10 @@ def propose_payment(action: ProposedAction, user: UserDep, store: StoreDep, gate
         raise HTTPException(status.HTTP_409_CONFLICT, [f"invoice is {invoice.status.value}: it cannot be paid now"])
     if any(p.invoice_id == invoice.id and p.status in ACTIVE_REQUEST for p in store.company_requests(user.company_id)):
         raise HTTPException(status.HTTP_409_CONFLICT, ["this invoice already has a payment request"])
+    if invoice.fields is not None and params.currency != invoice.fields.currency:
+        # 10,000 USD proposed as 10,000 EGP would pass the amount check and the one-approver limit
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            [f"currency {params.currency} is not the invoice currency {invoice.fields.currency}"])
     if invoice.fields is not None and params.amount > invoice.fields.amount:
         raise HTTPException(status.HTTP_409_CONFLICT, ["amount is above the invoice total"])
     verified = [a for a in store.vendor_accounts(params.vendor_id, user.company_id)

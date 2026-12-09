@@ -36,6 +36,13 @@ def _secret(name: str) -> str:
     return value
 
 
+# Approvals are signed with APPROVAL_HMAC_KEY and the signature is stored. With a database a random key per instance
+# would make every stored approval fail its check on the next instance or after a cold start (payments stuck): stop
+# here with a clear message instead. Without a database the data dies with the instance anyway, so random is fine.
+_hmac = os.environ.get("APPROVAL_HMAC_KEY", "")
+if os.environ.get("DATABASE_URL") and (len(_hmac) < 32 or _hmac.startswith("change-me")):
+    raise RuntimeError("APPROVAL_HMAC_KEY must be set (32+ characters) in the Vercel project when DATABASE_URL is "
+                       "set: stored approval signatures need the same key on every instance")
 for _name in ("GATEWAY_SERVICE_TOKEN", "INTERNAL_SERVICE_TOKEN", "AGENT_SERVICE_TOKEN", "AUDIT_VERIFY_TOKEN",
               "APPROVAL_HMAC_KEY", "N8N_INTAKE_TOKEN"):
     _secret(_name)

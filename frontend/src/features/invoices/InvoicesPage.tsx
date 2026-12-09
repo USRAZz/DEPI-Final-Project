@@ -1,5 +1,5 @@
 // Invoice list and upload (POST /v1/invoices/upload).
-import { useMemo, useRef, useState, type DragEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { importEtaInvoices, listInvoices, uploadInvoice } from '../../api/client'
 import type { InvoiceStatus, InvoiceView } from '../../api/types'
@@ -100,7 +100,11 @@ export function InvoicesPage() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const [filter, setFilter] = useState<Filter>('all')
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(params.get('q') ?? '')
+  const qParam = params.get('q')
+  useEffect(() => {
+    if (qParam !== null) setQuery(qParam) // the top-bar search lands here with ?q=
+  }, [qParam])
   const [last, setLast] = useState<InvoiceView | null>(null)
   const [showUpload, setShowUpload] = useState(params.get('upload') === '1')
   const state = useAsync(() => listInvoices(), [])

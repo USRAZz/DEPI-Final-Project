@@ -4,7 +4,7 @@ import { decidePaymentRequest, executePaymentRequest, getPaymentRequest } from '
 import { useAuth } from '../../app/auth'
 import { useLanguage, useShellT, useT } from '../../app/i18n'
 import { displayId, formatAmount, formatDateTime, formatNumber, maskIban, vendorName } from '../../shared/format'
-import { ApprovalBadge, Card, ErrorBanner, LoadError, Loading, Ltr, Notice, RiskBadge, StatusBadge } from '../../shared/ui'
+import { ApprovalBadge, ApprovalChain, Card, ErrorBanner, LoadError, Loading, Ltr, Notice, RiskBadge, StatusBadge } from '../../shared/ui'
 import { useAction, useAsync } from '../../shared/useAsync'
 import ar from './locales/ar.json'
 import en from './locales/en.json'
@@ -157,6 +157,13 @@ export function PaymentApprovalPage() {
           </Card>
 
           <Card title={t('chain.title', { n: formatNumber(required, lang) })}>
+            <ApprovalChain
+              received={received}
+              required={required}
+              status={approval.status}
+              myTurn={canApprove}
+              paid={request.status === 'PAID_SIMULATED'}
+            />
             <ol className="plain-list" style={{ gap: 10 }}>
               <li className="step">
                 <span className="step__dot" aria-hidden="true">·</span>

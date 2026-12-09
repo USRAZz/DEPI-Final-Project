@@ -1,3 +1,4 @@
+import { authHeaders } from '../../api/client'
 // POST /api/chat: the api checks the session and forwards to services/agent /v1/chat with the user's
 // own id and role (services/api/app/assistant.py). Shapes = securefin_contracts ChatRequest / ChatResponse.
 // VITE_CHAT_URL overrides the address.
@@ -37,11 +38,6 @@ export interface ChatResponse {
   sources: string[]
 }
 
-export interface Caller {
-  id: number
-  role: string
-}
-
 const CHAT_URL = (import.meta.env.VITE_CHAT_URL as string | undefined) ?? '/api/chat'
 const MAX_HISTORY = 10 // the agent uses the last 10 turns
 
@@ -54,22 +50,11 @@ export function answerWithoutAlertBlock(answer: string): string {
   return answer.slice(0, at).trimEnd()
 }
 
-/** The signed-in user's identity for the api: the JWT when there is one, else the development login. */
-export function identityHeaders(caller: Caller): Record<string, string> {
-  let token: string | null = null
-  try {
-    token = localStorage.getItem('token')
-  } catch {
-    /* storage blocked */
-  }
-  return token ? { Authorization: `Bearer ${token}` } : { 'X-User-Id': String(caller.id) }
-}
-
-export async function sendChat(message: string, history: ChatTurn[], caller: Caller): Promise<ChatResponse> {
-  // X-User-Id = the api's development login (replaced by the JWT); the api takes the role from the session
+export async function sendChat(message: string, history: ChatTurn[]): Promise<ChatResponse> {
+  // the signed-in user's JWT, from the one place that keeps it (api/client.ts); the api takes the role from it
   const res = await fetch(CHAT_URL, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...identityHeaders(caller) },
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
     body: JSON.stringify({ message, history: history.slice(-MAX_HISTORY) }),
   })
   if (!res.ok) throw new Error(`${res.status} ${await res.text()}`)

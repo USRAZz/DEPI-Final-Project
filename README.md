@@ -79,7 +79,7 @@ Sample users (sample data only, named after their job): `admin@example.com` (Adm
 (Viewer); password `SecureFin@2026`. Sign-in is a JWT (`POST /auth/login`); the `X-User-Id` development login is off
 on deployments.
 
-Demo data: the sample company, Sahara Trading Co., works with 21 vendors and all 130 of the team's synthetic
+Demo data: the sample company, Qafila Trading (القافلة للتجارة والتوريدات), works with 21 vendors and all 130 of the team's synthetic
 invoices (the four sets in `tests/fixtures/synthetic`). `python -m app.seed` loads all 130, each with its PDF: paid
 history from July to November 2026, the newest invoices ready for a payment request (the last 20 arrived by
 e-mail), two hard-to-read scans waiting for a person, and the duplicates and bank-detail mismatches flagged for
@@ -109,10 +109,10 @@ not on Vercel; text-layer PDFs and images with a vision model work there.
 ## AI part
 
 - Prompts: `prompts/<name>_v<N>.md`, loaded by `ai_core/prompts.py` (defaults in `DEFAULT_VERSIONS`: extractor v4,
-  finance agent v2, report worker and writer v2, the rest v1; `PROMPT_VERSION_<NAME>` pins another). Every outside
+  finance agent v3, report worker and writer v3, the rest v1; `PROMPT_VERSION_<NAME>` pins another). Every outside
   text is wrapped as untrusted data.
 - Privacy: IBANs, tax ids, phones and e-mails are masked before any LLM call (`ai_core/privacy.py`).
-- Free tiers only: `LLM_FALLBACK_PROVIDERS=openrouter,groq,groq:openai/gpt-oss-120b,groq:qwen/qwen3.8-27b,openai`. When one answers 429
+- Free tiers only: `LLM_FALLBACK_PROVIDERS=groq,groq:openai/gpt-oss-120b,groq:qwen/qwen3.8-27b,openrouter` (OpenAI has no free API model, so it is not in the list). When one answers 429
   (free quota used up) the next one answers; it is used again by itself when its quota renews (the reset time the
   provider sends). Check with `python -m ai_core.llm_check` (`--call` for one tiny request each).
 - Model choice: one fixed model per role, or `LLM_ROUTING=jev` so OpenRouter's Jev Router picks the model per

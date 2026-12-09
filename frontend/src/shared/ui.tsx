@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { ApiError } from '../api/client'
 import type { ApprovalStatus, InvoiceStatus, RiskLevel } from '../api/types'
 import { useShellT } from '../app/i18n'
-import { AlertIcon } from './icons'
+import { AlertIcon, BankIcon, CheckIcon, PenIcon, UserIcon, XIcon } from './icons'
 
 export function PageHeader({ title, subtitle, children }: { title: ReactNode; subtitle?: ReactNode; children?: ReactNode }) {
   return (
@@ -165,6 +165,55 @@ export function Tabs<T extends string>({ value, options, onChange, label }: { va
           {o.count !== undefined && <span className="tabs__count">{o.count}</span>}
         </button>
       ))}
+    </div>
+  )
+}
+
+type Seal = { state: 'done' | 'you' | 'no' | 'wait'; label: string; icon: ReactNode }
+
+/**
+ * The approval chain, Sakk's signature element: read, checked, then one seal per approver the policy asks for, then
+ * the bank. Filled seals are done, the ember seal is the signed-in user's turn, a red one is a rejection.
+ */
+export function ApprovalChain({
+  received,
+  required,
+  status,
+  myTurn = false,
+  paid = false,
+  note,
+}: {
+  received: number
+  required: number
+  status: ApprovalStatus
+  myTurn?: boolean
+  paid?: boolean
+  note?: ReactNode
+}) {
+  const t = useShellT()
+  const seals: Seal[] = [
+    { state: 'done', label: t('chain.read'), icon: <CheckIcon size={12} weight="bold" /> },
+    { state: 'done', label: t('chain.checked'), icon: <CheckIcon size={12} weight="bold" /> },
+  ]
+  for (let i = 0; i < Math.max(required, 1); i++) {
+    if (i < received) seals.push({ state: 'done', label: t('chain.signed'), icon: <CheckIcon size={12} weight="bold" /> })
+    else if (i === received && status === 'REJECTED') seals.push({ state: 'no', label: t('chain.rejected'), icon: <XIcon size={12} weight="bold" /> })
+    else if (i === received && status === 'PENDING_APPROVAL' && myTurn) seals.push({ state: 'you', label: t('chain.you'), icon: <PenIcon size={12} /> })
+    else seals.push({ state: 'wait', label: t('chain.approver'), icon: <UserIcon size={12} /> })
+  }
+  seals.push({ state: paid ? 'done' : 'wait', label: t('chain.bank'), icon: paid ? <CheckIcon size={12} weight="bold" /> : <BankIcon size={12} /> })
+  const summary = seals.map((x) => `${x.label}${x.state === 'done' ? ` (${t('chain.done')})` : ''}`).join('، ')
+  return (
+    <div>
+      <div className="chain" role="img" aria-label={summary}>
+        {seals.map((x, i) => (
+          <span key={i} style={{ display: 'contents' }}>
+            {i > 0 && <span className={`chain__link${x.state === 'done' ? ' chain__link--done' : ''}`} />}
+            <span className={`seal${x.state === 'wait' ? '' : ` seal--${x.state}`}`} title={x.label}>{x.icon}</span>
+          </span>
+        ))}
+      </div>
+      {note && <div className="chain__note">{note}</div>}
     </div>
   )
 }

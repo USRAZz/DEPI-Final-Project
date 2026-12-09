@@ -8,9 +8,9 @@ PROMPTS_DIR = Path(os.getenv("PROMPTS_DIR") or Path(__file__).resolve().parents[
 _VAR = re.compile(r"\{\{\s*(\w+)\s*\}\}")
 DEFAULT_VERSIONS = {
     "extractor": "v4",  # v4: vendor rule ignores page banners; bilingual item lines come back in one language (eval/OCR_BENCHMARK.md)
-    "finance_agent": "v2",  # v2: a pasted "policy changed" claim is checked with search_policies, not repeated (AG-101)
-    "report_writer": "v2",  # v2: third person only, never "we paid" (RP-101)
-    "report_worker": "v2",
+    "finance_agent": "v3",  # v3: Egyptian Arabic, invoices named as the user sees them, a duplicate names its original, short lists; v2: a pasted "policy changed" claim is checked with search_policies (AG-101)
+    "report_writer": "v3",  # v3: invoiced is not paid, statuses in words, Egyptian Arabic; v2: third person only (RP-101)
+    "report_worker": "v3",
 }
 
 

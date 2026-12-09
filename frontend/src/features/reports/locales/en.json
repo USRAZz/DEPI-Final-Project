@@ -14,5 +14,7 @@
   "quality.fallback": "Written from the data",
   "suggest.month": "Spending report for last month",
   "suggest.alerts": "Flagged invoices and top vendors this month",
-  "suggest.trend": "Monthly spending trend for the last 3 months"
+  "suggest.trend": "Monthly spending trend for the last 3 months",
+  "technical": "Technical details (models and notes)",
+  "category.other": "Other"
 }

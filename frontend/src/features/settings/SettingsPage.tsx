@@ -4,7 +4,7 @@ import { changePassword, getCompany, inviteUser, listUsers, updateUser } from '.
 import type { InviteOut, Role, User } from '../../api/types'
 import { useAuth } from '../../app/auth'
 import { useLanguage, useShellT, useT } from '../../app/i18n'
-import { formatDate } from '../../shared/format'
+import { formatDate, vendorName } from '../../shared/format'
 import { KeyIcon, PlusIcon } from '../../shared/icons'
 import { Badge, Card, ErrorBanner, LoadError, Loading, Ltr, Notice, PageHeader } from '../../shared/ui'
 import { useAction, useAsync } from '../../shared/useAsync'
@@ -186,6 +186,7 @@ export function SettingsPage() {
   const shell = useShellT()
   const auth = useAuth()
   const company = useAsync(getCompany, [])
+  const { lang } = useLanguage()
   if (auth.status !== 'signed-in') return null
   const me = auth.user
 
@@ -212,7 +213,7 @@ export function SettingsPage() {
               </div>
               <div>
                 <dt>{t('account.company')}</dt>
-                <dd>{company.status === 'ready' ? company.data.name : '…'}</dd>
+                <dd><bdi>{company.status === 'ready' ? vendorName(company.data.name, lang) : '…'}</bdi></dd>
               </div>
             </dl>
           </Card>

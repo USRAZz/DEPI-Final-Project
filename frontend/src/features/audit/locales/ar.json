@@ -18,6 +18,7 @@
   "action.execute_check": "فحص قبل التنفيذ",
   "action.payments_export": "تصدير ملف البنك",
   "action.invoice_upload": "رفع فاتورة",
+  "action.invoice_reread": "إعادة قراءة فاتورة",
   "action.invoice_review": "مراجعة فاتورة",
   "action.bank_change_request": "طلب تغيير حساب",
   "action.bank_change_confirm": "تأكيد حساب جديد",

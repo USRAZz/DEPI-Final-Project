@@ -360,6 +360,12 @@ class TestUpload:
         monkeypatch.delenv("N8N_INTAKE_TOKEN", raising=False)
         assert upload(client, {"X-Service-Token": "", "X-Company-Id": "1"}).status_code == 401
 
+    @pytest.mark.parametrize("weak", ["123", "change-me-please-this-is-long-enough-0000"])
+    def test_weak_n8n_token_means_closed(self, client, extractor, monkeypatch, weak):
+        """It uploads into any company: short or placeholder values are refused even when sent back exactly."""
+        monkeypatch.setenv("N8N_INTAKE_TOKEN", weak)
+        assert upload(client, {"X-Service-Token": weak, "X-Company-Id": "1"}).status_code == 401
+
     def test_wrong_sha256_from_n8n_is_refused(self, client, extractor):
         assert upload(client, as_user(ACCOUNTANT_1), sha256="0" * 64).status_code == 422
 
@@ -457,6 +463,17 @@ class TestPropose:
     def test_invoice_of_another_vendor_is_refused(self, client, new_invoice):
         r = client.post("/payments/propose", headers=as_user(ACCOUNTANT_1), json=proposal(new_invoice, PIONEERS, "1900"))
         assert r.status_code == 409
+
+    def test_another_currency_than_the_invoice_is_refused(self, client, store, extractor):
+        """A 10,000 USD invoice proposed as 10,000 EGP would pass the amount check with one approver."""
+        extractor.answer = extracted(amount="10000.00")
+        inv = upload(client, as_user(ACCOUNTANT_1), content=b"%PDF usd invoice").json()["invoice"]["id"]
+        store.update_invoice(inv, fields={**store.invoice_by_id(inv).fields.model_dump(), "currency": "USD"})
+        before = len(store.company_requests(1))
+        r = client.post("/payments/propose", headers=as_user(ACCOUNTANT_1),
+                        json=proposal(inv, NILE_SUPPLY, "10000", currency="EGP"))
+        assert r.status_code == 409 and "invoice currency USD" in r.json()["detail"][0]
+        assert len(store.company_requests(1)) == before
 
     def test_more_than_the_invoice_is_refused(self, client, new_invoice):
         r = client.post("/payments/propose", headers=as_user(ACCOUNTANT_1), json=proposal(new_invoice, NILE_SUPPLY, "19000"))
@@ -662,8 +679,11 @@ def test_audit_and_security_summary(client, gateway):
     client.get("/payments/export.csv", headers=as_user(ADMIN_USER))
     audit = client.get("/audit", headers=as_user(APPROVER_USER)).json()
     assert audit["total"] == 1 and audit["entries"][0]["action"] == "payments_export"
-    assert client.get("/audit", headers=as_user(VIEWER)).status_code == 403
-    summary = client.get("/security/summary", headers=as_user(VIEWER)).json()
+    for role in (VIEWER, ACCOUNTANT_1):
+        assert client.get("/audit", headers=as_user(role)).status_code == 403
+    for role in (VIEWER, ACCOUNTANT_1, APPROVER_USER):
+        assert client.get("/security/summary", headers=as_user(role)).status_code == 403
+    summary = client.get("/security/summary", headers=as_user(ADMIN_USER)).json()
     assert summary["chain_ok"] is True and summary["actions"] == {"payments_export": 1}
 
 
@@ -783,7 +803,13 @@ class TestLoginThrottle:
             assert client.post("/auth/login", json={"email": "accountant1@example.com", "password": "nope"}).status_code == 401
         r = client.post("/auth/login", json={"email": "accountant1@example.com", "password": DEMO_PASSWORD})
         assert r.status_code == 429 and int(r.headers["Retry-After"]) > 0
-        # another e-mail from the same address still works (address limit is higher)
+        # another e-mail from the same address still works: no address limit (all browsers share the proxy's)
+        assert client.post("/auth/login", json={"email": "admin@example.com", "password": DEMO_PASSWORD}).status_code == 200
+
+    def test_many_wrong_emails_do_not_lock_out_everyone(self, client):
+        """Behind the frontend proxy every browser has the same address: typos on 30 e-mails lock only those."""
+        for i in range(30):
+            client.post("/auth/login", json={"email": f"typo{i}@example.com", "password": "nope"})
         assert client.post("/auth/login", json={"email": "admin@example.com", "password": DEMO_PASSWORD}).status_code == 200
 
     def test_success_clears_the_email_count(self, client):
@@ -802,8 +828,13 @@ class TestLoginThrottle:
         client.post("/auth/login", json={"email": "nobody@example.com", "password": "nope"})
         assert checked and checked[0] == auth._dummy_hash()  # a real pbkdf2 check, not an early return
 
-    def test_window_expires(self):
-        from app.auth import LoginThrottle
-        t = LoginThrottle(per_email=1, per_address=10, window_seconds=0)
-        t.failed("a@x.y", "1.2.3.4")
-        assert t.retry_after("a@x.y", "1.2.3.4") == 0
+    def test_window_expires_and_the_email_leaves_memory(self, monkeypatch):
+        from app import auth
+        clock = [1000.0]
+        monkeypatch.setattr(auth.time, "monotonic", lambda: clock[0])
+        t = auth.LoginThrottle(per_email=1, window_seconds=60)
+        t.failed("a@x.y")
+        assert t.retry_after("a@x.y") == 61
+        clock[0] += 61
+        assert t.retry_after("a@x.y") == 0
+        assert t._failures == {}  # random e-mails cannot grow memory for ever

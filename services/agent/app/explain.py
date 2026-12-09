@@ -85,6 +85,64 @@ MEANINGS: dict[str, dict[str, str]] = {
         "en": "The expense category could not be chosen.",
         "ar": "ماقدرناش نحدد فئة المصروف.",
     },
+    "EXTRACTION_FAILED": {
+        "en": "The text was read but the invoice data could not be extracted from it; it is tried once more "
+              "automatically, or enter it by hand.",
+        "ar": "النص اتقرا بس ماقدرناش نطلّع بيانات الفاتورة منه؛ هتتجرّب مرة كمان لوحدها، أو دخّلها بإيدك.",
+    },
+    "REREAD_FAILED": {
+        "en": "Reading it again automatically failed too; enter the invoice data by hand.",
+        "ar": "القراية التانية التلقائية فشلت كمان؛ دخّل بيانات الفاتورة بإيدك.",
+    },
+    "BANK_ACCOUNT_MISMATCH": {
+        "en": "The bank account on the invoice is not the vendor's verified account.",
+        "ar": "الحساب البنكي اللي على الفاتورة مش هو الحساب الموثّق للمورد عندنا.",
+    },
+    "UNKNOWN_VENDOR": {
+        "en": "The vendor on the invoice is not in the company's vendor list.",
+        "ar": "المورد اللي على الفاتورة مش موجود في قايمة موردين الشركة.",
+    },
+    "EXTRACTOR_UNAVAILABLE": {
+        "en": "The invoice reader was not available when it arrived; it will be read again automatically.",
+        "ar": "قارئ الفواتير ماكانش متاح وقت ما وصلت؛ هتتقري تاني لوحدها.",
+    },
+    "LLM_UNAVAILABLE": {
+        "en": "The AI reader was not available, so the invoice data was not extracted; it will be read again "
+              "automatically, or enter it by hand.",
+        "ar": "الذكاء الاصطناعي ماكانش متاح، فبيانات الفاتورة ماتطلعتش؛ هتتقري تاني لوحدها، أو دخّلها بإيدك.",
+    },
+    "OCR_FAILED": {
+        "en": "The file could not be read (no clear text in it).",
+        "ar": "الملف ماتقراش (مفيهوش نص واضح).",
+    },
+    "LOW_CONFIDENCE": {
+        "en": "The invoice was hard to read, so some values may be wrong; check them.",
+        "ar": "الفاتورة كانت صعبة في القراية، فممكن يكون فيه قيم غلط؛ راجعها.",
+    },
+    "ETA_NOT_AN_INVOICE": {
+        "en": "The e-invoice file is not an invoice document.",
+        "ar": "ملف الفاتورة الإلكترونية مش فاتورة.",
+    },
+    "ETA_NOT_VALID": {
+        "en": "The e-invoice is not marked valid by the tax authority.",
+        "ar": "الفاتورة الإلكترونية مش متعلّم عليها إنها صالحة من مصلحة الضرايب.",
+    },
+    "ETA_NOT_ADDRESSED_TO_COMPANY": {
+        "en": "The e-invoice is addressed to a different company.",
+        "ar": "الفاتورة الإلكترونية متوجهة لشركة تانية.",
+    },
+    "AMOUNT_ABOVE_VENDOR_AVERAGE": {
+        "en": "The amount is well above what this vendor usually bills.",
+        "ar": "المبلغ أعلى بكتير من اللي المورد ده بيطلبه عادة.",
+    },
+    "FIRST_PAYMENT_THIS_QUARTER": {
+        "en": "This is the first payment to this vendor this quarter.",
+        "ar": "دي أول دفعة للمورد ده في الربع ده.",
+    },
+    "NOT_READ_YET": {
+        "en": "This invoice has not been read yet, so it has no amount and is left out of the totals.",
+        "ar": "الفاتورة دي لسه متقريتش، فمالهاش مبلغ ومش داخلة في الإجماليات.",
+    },
 }
 FLAGGED_NO_CODE = {
     "en": "This invoice is flagged for manual review, but no reason was recorded; ask the finance team.",

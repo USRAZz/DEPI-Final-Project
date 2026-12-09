@@ -1,7 +1,7 @@
 """Operations endpoints for n8n's automation workflows (n8n/README.md, contract 4).
 
     GET  /v1/ops/summary            counts for approval reminders, the bank-hold watch and the daily digest
-    POST /v1/ops/retry-extraction   read again the invoices the extractor missed (EXTRACTOR_UNAVAILABLE)
+    POST /v1/ops/retry-extraction   read again the invoices the reader missed (DOWN_ISSUES, ONE_RETRY_ISSUES)
 
 Caller: n8n with X-Service-Token = N8N_OPS_TOKEN and X-Company-Id. The token is valid here only (not for uploads,
 not for the gateway). The summary holds counts, ages and ids, never amounts, vendor names or bank details, so
@@ -11,6 +11,7 @@ same reading and checks as an upload, and a person still validates what it finds
 import hmac
 import logging
 import os
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
@@ -23,7 +24,23 @@ from .store import DataStore
 
 router = APIRouter(prefix="/v1/ops", include_in_schema=False)
 log = logging.getLogger("api.ops")
-RETRY_ISSUE = "EXTRACTOR_UNAVAILABLE"
+# Reader or AI provider down: nothing was wrong with the file, so it is read again every run until it works.
+DOWN_ISSUES = {"EXTRACTOR_UNAVAILABLE", "LLM_UNAVAILABLE"}
+# The text was read but the AI gave no usable fields (bad JSON, time budget): read again once; failing twice is the
+# file, not the moment, so REREAD_FAILED stops paying for the same failing call every 15 minutes.
+ONE_RETRY_ISSUES = {"EXTRACTION_FAILED"}
+REREAD_FAILED = "REREAD_FAILED"
+# n8n waits 300 s for the answer (workflow 7). One file can take up to EXTRACTOR_TIMEOUT_S (180 s), so no new file is
+# started after this many seconds; the rest wait for the next run instead of n8n timing out and calling again.
+RETRY_BUDGET_S = 60
+# OCR_FAILED is not here: the image itself is unreadable, the same file gives the same answer.
+
+
+def _waiting_for_reread(invoice) -> bool:
+    """Read again only what no person has touched: still NEEDS-REVIEW, no fields entered, file kept."""
+    issues = set(invoice.extraction_issues)
+    retryable = issues & DOWN_ISSUES or (issues & ONE_RETRY_ISSUES and REREAD_FAILED not in issues)
+    return bool(retryable) and invoice.status == InvoiceStatus.NEEDS_REVIEW and invoice.fields is None         and bool(invoice.file_sha256)
 
 
 def ops_company(
@@ -77,7 +94,7 @@ def summary(company_id: CompanyDep, store: StoreDep,
             "needs_review": count(InvoiceStatus.NEEDS_REVIEW),
             "flagged": count(InvoiceStatus.FLAGGED),
             "ready_for_payment_request": count(InvoiceStatus.VALIDATED),
-            "extractor_missed": sum(RETRY_ISSUE in i.extraction_issues for i in invoices),
+            "extractor_missed": sum(_waiting_for_reread(i) for i in invoices),
             "received_24h": sum(i.created_at >= day for i in invoices),
             "received_by_email_7d": sum(i.source == InvoiceSource.EMAIL and i.created_at >= week for i in invoices),
         },
@@ -98,24 +115,31 @@ def summary(company_id: CompanyDep, store: StoreDep,
 @router.post("/retry-extraction")
 def retry_extraction(company_id: CompanyDep, store: StoreDep, gateway: GatewayDep,
                      limit: Annotated[int, Query(ge=1, le=25)] = 10) -> dict:
-    """Read again up to `limit` invoices the extractor missed, oldest first. Stops at the first miss: the extractor
-    is still down, so trying the rest now only waits on timeouts. Invoices a person already touched are left alone."""
-    missed = sorted((i for i in store.company_invoices(company_id)
-                     if i.status == InvoiceStatus.NEEDS_REVIEW and RETRY_ISSUE in i.extraction_issues
-                     and i.fields is None and i.file_sha256), key=lambda i: i.created_at)
+    """Read again up to `limit` invoices the reader missed, oldest first. Stops at the first answer that says the
+    reader or the AI is still down: trying the rest now only waits on timeouts. Invoices a person already touched
+    are left alone. A receipt keeps its reimbursement rules: paid to the employee, the shop is not a vendor."""
+    missed = sorted((i for i in store.company_invoices(company_id) if _waiting_for_reread(i)),
+                    key=lambda i: i.created_at)
     done: list[dict] = []
     still_down = False
+    started = time.monotonic()
     for invoice in missed[:limit]:
+        if time.monotonic() - started > float(os.environ.get("RETRY_BUDGET_S", RETRY_BUDGET_S)):
+            break
         stored = store.invoice_file(company_id, invoice.file_sha256)
         if stored is None:
             continue
         content_type, body = stored
         suffix = os.path.splitext(invoice.file_key)[1].lower() or ".pdf"
         extracted = invoices._extract(body, suffix, content_type)
-        if extracted is None:
+        if extracted is None or DOWN_ISSUES & set(extracted.issue_codes):
             still_down = True
             break
-        a = invoices._assess(store, company_id, extracted, exclude_id=invoice.id)
+        claim = store.claim_for_invoice(company_id, invoice.id)
+        a = invoices._assess(store, company_id, extracted, exclude_id=invoice.id, reimbursement=claim is not None,
+                             payee_vendor_id=store.employee_vendor(company_id, claim.employee_id) if claim else None)
+        if ONE_RETRY_ISSUES & set(a.issues):
+            a.issues = [*a.issues, REREAD_FAILED]  # failed twice: a person enters it, no more automatic tries
         store.update_invoice(invoice.id, status=a.state, fields=a.fields.model_dump() if a.fields else None,
                              vendor_id=a.vendor_id, duplicate_of=a.duplicate_of, category=a.category,
                              extraction_issues=a.issues, ocr_confidence=a.confidence)

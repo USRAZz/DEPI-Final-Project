@@ -19,7 +19,7 @@ from .tls import use_system_certs
 ROLES = ["router", "extractor", "categorizer", "agent", "explainer",
          "report_orchestrator", "report_worker", "report_writer", "report_evaluator"]
 BASE = {"openai": "https://api.openai.com/v1"}
-EXAMPLE = "LLM_FALLBACK_PROVIDERS=openrouter,groq,groq:openai/gpt-oss-120b,groq:qwen/qwen3.8-27b,openai"
+EXAMPLE = "LLM_FALLBACK_PROVIDERS=openrouter,groq,groq:openai/gpt-oss-120b,groq:qwen/qwen3.8-27b"
 ADVICE = {
     401: "the key is wrong or revoked: create a new one with that provider and put it in .env",
     402: "no credit left on this key: keep it last in the order",

@@ -108,43 +108,44 @@ def _token_for(user: User) -> TokenOut:
 
 
 class LoginThrottle:
-    """Failed sign-ins per e-mail and per client address in a sliding window; over the limit -> 429.
+    """Failed sign-ins per e-mail in a sliding window; over the limit -> 429 for that e-mail only.
 
-    In memory, per process: enough for one api container. Several instances (serverless) each keep their own count,
-    so there the limit is per instance."""
+    Not per client address: behind the frontend proxy every browser call comes from one address, so an address
+    limit would lock everyone out after one person's typos (decision 2026-12-09; revisit when hosted behind a proxy
+    that sends the real address). In memory, per process: enough for one api container. Several instances
+    (serverless) each keep their own count, so there the limit is per instance."""
 
-    def __init__(self, per_email: int = 5, per_address: int = 20, window_seconds: int = 900):
-        self.limits = {"email": per_email, "address": per_address}
+    def __init__(self, per_email: int = 5, window_seconds: int = 900):
+        self.limit = per_email
         self.window = window_seconds
-        self._failures: dict[tuple[str, str], deque[float]] = {}
+        self._failures: dict[str, deque[float]] = {}
         self._lock = threading.Lock()
 
-    def _recent(self, key: tuple[str, str], now: float) -> deque[float]:
-        times = self._failures.setdefault(key, deque())
+    def _recent(self, email: str, now: float) -> deque[float]:
+        times = self._failures.get(email, deque())
         while times and now - times[0] > self.window:
             times.popleft()
+        if not times:
+            self._failures.pop(email, None)  # old e-mails leave memory: random e-mails cannot grow it for ever
         return times
 
-    def retry_after(self, email: str, address: str) -> int:
+    def retry_after(self, email: str) -> int:
         """Seconds until a new try is allowed; 0 = allowed now."""
         now = time.monotonic()
         with self._lock:
-            wait = 0.0
-            for kind, value in (("email", email), ("address", address)):
-                times = self._recent((kind, value), now)
-                if len(times) >= self.limits[kind]:
-                    wait = max(wait, self.window - (now - times[0]))
-            return int(wait) + 1 if wait else 0
+            times = self._recent(email, now)
+            wait = self.window - (now - times[0]) if len(times) >= self.limit else 0
+            return int(wait) + 1 if wait > 0 else 0
 
-    def failed(self, email: str, address: str) -> None:
+    def failed(self, email: str) -> None:
         now = time.monotonic()
         with self._lock:
-            for kind, value in (("email", email), ("address", address)):
-                self._recent((kind, value), now).append(now)
+            self._failures[email] = self._recent(email, now)
+            self._failures[email].append(now)
 
     def succeeded(self, email: str) -> None:
         with self._lock:
-            self._failures.pop(("email", email), None)
+            self._failures.pop(email, None)
 
 
 @cache
@@ -156,9 +157,8 @@ def _dummy_hash() -> str:
 @router.post("/auth/login")
 def login(body: LoginIn, store: StoreDep, request: Request) -> TokenOut:
     email = body.email.strip().lower()
-    address = request.client.host if request.client else "unknown"
     throttle: LoginThrottle = request.app.state.login_throttle  # created in main.create_app
-    if wait := throttle.retry_after(email, address):
+    if wait := throttle.retry_after(email):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "too many failed sign-ins: try again later",
                             headers={"Retry-After": str(wait)})
     user = store.user_by_email(body.email)
@@ -166,7 +166,7 @@ def login(body: LoginIn, store: StoreDep, request: Request) -> TokenOut:
     password_ok = verify_password(body.password, stored or _dummy_hash())  # same work for an unknown e-mail
     # one message for unknown e-mail, wrong password and inactive user: nothing to learn from the answer
     if user is None or stored is None or not user.is_active or not password_ok:
-        throttle.failed(email, address)
+        throttle.failed(email)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "wrong e-mail or password")
     throttle.succeeded(email)
     return _token_for(user)

@@ -66,11 +66,13 @@ def _is_quota(e: Exception) -> bool:
 
 def _is_bad_output(e: Exception) -> bool:
     """400 because the model's own output was unusable (Groq: json_validate_failed, tool-call "Parsing failed" with a
-    failed_generation). Another model may well answer: worth the next fallback. Not a quota: nothing is marked."""
+    failed_generation, or "Tool choice is none, but model called a tool" when gpt-oss invents a tool call although
+    no tool was offered). Another model may well answer: worth the next fallback. Not a quota: nothing is marked."""
     if not isinstance(e, APIStatusError) or e.status_code != 400:
         return False
     m = str(e).lower()
-    return "failed_generation" in m or "failed to validate json" in m or "json_validate_failed" in m
+    return ("failed_generation" in m or "failed to validate json" in m or "json_validate_failed" in m
+            or "model called a tool" in m)
 
 
 def _duration(text: str) -> float | None:
@@ -144,6 +146,11 @@ class BudgetExceeded(Exception):
 
 class StructuredOutputError(Exception):
     pass
+
+
+class EmptyReplyError(StructuredOutputError):
+    """The model stopped at the token limit with no text (a reasoning model thought too long). A subclass, so every
+    place that already handles StructuredOutputError still does; LLM.chat tries the next fallback on it first."""
 
 
 @dataclass
@@ -268,6 +275,12 @@ class LLM:
             return self._chat_fallback(messages, json_mode, budget, None)
         try:
             return self._chat_here(messages, json_mode=json_mode, budget=budget)
+        except EmptyReplyError as e:
+            # a reasoning model spent every token thinking: another model may well answer. Not a quota.
+            if not self.fallbacks:
+                raise
+            log.warning("%s gave an empty reply (%s); trying the next model", self.quota_key, e)
+            return self._chat_fallback(messages, json_mode, budget, e)
         except APIStatusError as e:
             if not self.fallbacks or not (_is_quota(e) or _is_bad_output(e)):
                 raise
@@ -285,6 +298,9 @@ class LLM:
             before = Counter(fb.usage.models)
             try:
                 text = fb._chat_here(messages, json_mode=json_mode, budget=budget)
+            except EmptyReplyError as e:
+                error = e
+                continue
             except APIStatusError as e:
                 if _is_bad_output(e):
                     error = e
@@ -314,7 +330,7 @@ class LLM:
         self.usage.models[getattr(r, "model", None) or kw["model"]] += 1
         text = r.choices[0].message.content or ""
         if not text.strip() and r.choices[0].finish_reason == "length":
-            raise StructuredOutputError("empty reply: the model ran out of tokens (thinking models?). Raise LLM_MAX_TOKENS")
+            raise EmptyReplyError("empty reply: the model ran out of tokens (thinking models?). Raise LLM_MAX_TOKENS")
         u = getattr(r, "usage", None)
         pt, ct = (getattr(u, "prompt_tokens", 0) or 0), (getattr(u, "completion_tokens", 0) or 0)
         self.usage.calls += 1
@@ -406,7 +422,7 @@ def fallback_chain(env: str = "LLM_FALLBACK_PROVIDERS") -> list[tuple[str, str |
 def fallback_llms(primary: str, primary_model: str, common: dict,
                   env: str = "LLM_FALLBACK_PROVIDERS") -> list[LLM]:
     """The next providers / models, in order, each with its key. Example (all free, renewing daily):
-    LLM_FALLBACK_PROVIDERS=openrouter,groq,groq:openai/gpt-oss-120b,groq:qwen/qwen3.8-27b,openai
+    LLM_FALLBACK_PROVIDERS=openrouter,groq,groq:openai/gpt-oss-120b,groq:qwen/qwen3.8-27b
     Only providers in PROVIDERS; one without a key or model is skipped with a warning."""
     out, seen = [], {(primary, primary_model)}
     for p, model in fallback_chain(env):
