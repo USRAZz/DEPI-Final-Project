@@ -1,6 +1,6 @@
 // POST /api/reports: the api checks the session and forwards to services/agent /v1/reports
 // (pattern ④ orchestrator-workers + evaluator-optimizer). Shapes = securefin_contracts Report.
-import { identityHeaders, type Caller } from '../agent-chat/chatApi'
+import { authHeaders } from '../../api/client'
 
 export type ReportQuality = 'passed' | 'numbers_checked' | 'fallback'
 
@@ -27,10 +27,10 @@ export interface Report {
 
 const REPORTS_URL = (import.meta.env.VITE_REPORTS_URL as string | undefined) ?? '/api/reports'
 
-export async function requestReport(request: string, caller: Caller): Promise<Report> {
+export async function requestReport(request: string): Promise<Report> {
   const res = await fetch(REPORTS_URL, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...identityHeaders(caller) },
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
     body: JSON.stringify({ request }),
   })
   if (!res.ok) throw new Error(`${res.status} ${await res.text()}`)

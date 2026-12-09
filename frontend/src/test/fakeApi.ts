@@ -94,7 +94,7 @@ export function makeFakeApi() {
     if (!me) return fail(401, 'not signed in')
     if (p === '/me' && method === 'GET') return json(me)
     if (p === '/me' && method === 'PATCH') return json({ ...me, ...(body as object) })
-    if (p === '/company') return json({ id: 1, name: 'Sahara Trading Co.', tax_id: null, default_language: 'ar', created_at: at })
+    if (p === '/company') return json({ id: 1, name: 'القافلة للتجارة والتوريدات / Qafila Trading', tax_id: null, default_language: 'ar', created_at: at })
     if (p === '/dashboard') return json(dashboard())
     if (p === '/invoices') return json([
       { id: 412, vendor_id: 1, vendor_name: 'Safwa Stationery', invoice_number: 'SF-1037', invoice_date: '2026-10-28', total_amount: 15400, currency: 'EGP', status: 'FLAGGED', category: 'materials', extraction_issues: [], duplicate_of: 371 },

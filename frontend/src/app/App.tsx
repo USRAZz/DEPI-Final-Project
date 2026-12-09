@@ -3,7 +3,9 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-route
 import { Loading } from "../shared/ui";
 import { AuthProvider, useAuth } from "./auth";
 import { LanguageProvider } from "./i18n";
+import { ChatProvider } from "../features/agent-chat/chatSession";
 import { Layout } from "./Layout";
+import { ThemeProvider } from "./theme";
 import { Forbidden, NotFound } from "./placeholders";
 import type { FeatureRoute } from "./types";
 
@@ -49,12 +51,16 @@ export function AppRoutes() {
 
 export function App() {
   return (
-    <LanguageProvider>
-      <AuthProvider>
-        <BrowserRouter>
-          <AppRoutes />
-        </BrowserRouter>
-      </AuthProvider>
-    </LanguageProvider>
+    <ThemeProvider>
+      <LanguageProvider>
+        <AuthProvider>
+          <ChatProvider>
+            <BrowserRouter>
+              <AppRoutes />
+            </BrowserRouter>
+          </ChatProvider>
+        </AuthProvider>
+      </LanguageProvider>
+    </ThemeProvider>
   );
 }

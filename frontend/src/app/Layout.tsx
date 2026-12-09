@@ -1,146 +1,295 @@
-import { useEffect, useState, type ComponentType } from 'react'
-import { NavLink, Outlet, useLocation } from 'react-router-dom'
-import { getCompany, updateMe } from '../api/client'
+import { useEffect, useRef, useState, type ComponentType, type FormEvent } from 'react'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { getCompany, listPaymentRequests, updateMe } from '../api/client'
+import type { Role } from '../api/types'
+import { AssistantChat } from '../features/agent-chat/AssistantChat'
+import { Avatar, Logo, initials } from '../shared/brand'
+import { vendorName } from '../shared/format'
 import {
-  BuildingIcon,
-  CardIcon,
-  CheckIcon,
-  FileIcon,
+  CaretDownIcon,
+  ChartIcon,
+  FilesIcon,
+  GearIcon,
   GlobeIcon,
-  GridIcon,
+  HomeIcon,
   LogIcon,
   LogoutIcon,
-  MenuIcon,
+  MoonIcon,
+  ReceiptIcon,
+  SearchIcon,
   ShieldIcon,
+  SignatureIcon,
   SparkIcon,
-  UsersIcon,
-  ChartIcon,
-  XIcon,
+  StoreIcon,
+  SunIcon,
+  WalletIcon,
 } from '../shared/icons'
 import { Loading } from '../shared/ui'
 import { useAsync } from '../shared/useAsync'
 import { useAuth } from './auth'
 import { useLanguage, useShellT } from './i18n'
+import { useTheme } from './theme'
 import type { FeatureRoute } from './types'
 
-const ICONS: Record<string, ComponentType<{ size?: number }>> = {
-  '/': GridIcon,
-  '/invoices': FileIcon,
-  '/payments': CardIcon,
-  '/approvals': CheckIcon,
-  '/vendors': BuildingIcon,
-  '/audit': LogIcon,
-  '/assistant': SparkIcon,
+type IconType = ComponentType<{ size?: number }>
+
+const ICONS: Record<string, IconType> = {
+  '/': HomeIcon,
+  '/invoices': FilesIcon,
+  '/payments': SignatureIcon,
+  '/vendors': StoreIcon,
   '/reports': ChartIcon,
   '/security': ShieldIcon,
-  '/settings': UsersIcon,
+  '/audit': LogIcon,
+  '/expenses': ReceiptIcon,
+  '/settings': GearIcon,
+  '/billing': WalletIcon,
 }
 
-const SECTIONS = ['work', 'control', 'settings'] as const
+function allowed(r: FeatureRoute, role: Role) {
+  return !r.roles || r.roles.includes(role)
+}
 
-function sidebarRoutes(routes: FeatureRoute[], role: string) {
+function byOrder(a: FeatureRoute, b: FeatureRoute) {
+  return (a.order ?? Infinity) - (b.order ?? Infinity)
+}
+
+/** Top-bar tabs: routes marked "tab", plus "menu" routes this role gets promoted to a tab (Control for admins). */
+function tabRoutes(routes: FeatureRoute[], role: Role) {
   return routes
-    .filter((r) => !r.hidden && (r.navTo || !r.path.includes(':')))
-    .filter((r) => !r.roles || r.roles.includes(role as never))
-    .sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity))
+    .filter((r) => allowed(r, role) && (r.nav === 'tab' || (r.nav === 'menu' && r.tabRoles?.includes(role))))
+    .sort(byOrder)
 }
 
-function initials(name: string) {
-  return name
-    .split(/\s+/)
-    .map((part) => part.charAt(0))
-    .slice(0, 2)
-    .join('')
-    .toUpperCase()
+function menuRoutes(routes: FeatureRoute[], role: Role) {
+  return routes.filter((r) => allowed(r, role) && r.nav === 'menu' && !r.tabRoles?.includes(role)).sort(byOrder)
+}
+
+function isActive(r: FeatureRoute, pathname: string) {
+  const paths = [r.navTo ?? r.path, ...(r.activeFor ?? [])]
+  return paths.some((p) => (p === '/' ? pathname === '/' : pathname === p || pathname.startsWith(`${p}/`)))
+}
+
+function useClickOutside(open: boolean, close: () => void) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    function onDown(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) close()
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') close()
+    }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open, close])
+  return ref
 }
 
 export function Layout({ routes }: { routes: FeatureRoute[] }) {
   const t = useShellT()
   const auth = useAuth()
   const { lang, setLang } = useLanguage()
-  const [open, setOpen] = useState(false)
+  const { theme, toggle: toggleTheme } = useTheme()
   const location = useLocation()
-  const company = useAsync(() => (auth.status === 'signed-in' ? getCompany() : Promise.resolve(null)), [auth.status, auth.user?.company_id])
+  const navigate = useNavigate()
+  const [dock, setDock] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const searchRef = useRef<HTMLInputElement>(null)
+  const closeMenu = () => setMenuOpen(false)
+  const menuRef = useClickOutside(menuOpen, closeMenu)
+  const signedIn = auth.status === 'signed-in'
+  const company = useAsync(() => (signedIn ? getCompany() : Promise.resolve(null)), [auth.status, auth.user?.company_id])
+  const pending = useAsync(
+    () => (signedIn ? listPaymentRequests('PENDING_APPROVAL').then((rows) => rows.length).catch(() => 0) : Promise.resolve(0)),
+    [auth.status, location.pathname],
+  )
   const nextLang = lang === 'ar' ? 'en' : 'ar'
+  const onAssistantPage = location.pathname.startsWith('/assistant')
 
-  useEffect(() => setOpen(false), [location.pathname])
+  useEffect(() => setMenuOpen(false), [location.pathname])
+  useEffect(() => {
+    if (onAssistantPage) setDock(false)
+  }, [onAssistantPage])
+
+  // "/" focuses search, as in most finance tools; ignored while typing in a field.
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      const target = e.target as HTMLElement
+      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return
+      if (target.closest('input, textarea, select, [contenteditable="true"]')) return
+      e.preventDefault()
+      searchRef.current?.focus()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [])
 
   if (auth.status === 'loading') return <main className="page"><Loading /></main>
   if (auth.status !== 'signed-in') return <Outlet />
   const user = auth.user
-  const links = sidebarRoutes(routes, user.role)
+  const tabs = tabRoutes(routes, user.role)
+  const more = menuRoutes(routes, user.role)
+  const pendingCount = pending.status === 'ready' ? pending.data : 0
+  const companyName = company.status === 'ready' && company.data ? vendorName(company.data.name, lang) : ''
 
   function switchLanguage() {
     setLang(nextLang)
     void updateMe({ language: nextLang }).catch(() => undefined) // remembered on the account; the switch works anyway
   }
 
-  return (
-    <div className={`shell${open ? ' shell--nav-open' : ''}`}>
-      <nav className="sidebar" aria-label={t('menu')} id="main-nav">
-        <div className="sidebar__brand">
-          <span className="sidebar__mark">
-            <ShieldIcon size={18} />
-          </span>
-          <span>{t('appName')}</span>
-          <button type="button" className="sidebar__close" onClick={() => setOpen(false)} aria-label={t('closeMenu')}>
-            <XIcon />
-          </button>
-        </div>
-        {SECTIONS.map((section) => {
-          const items = links.filter((r) => (r.section ?? 'work') === section)
-          if (!items.length) return null
-          return (
-            <div key={section} className="sidebar__group">
-              <div className="sidebar__section">{t(`section.${section}`)}</div>
-              {items.map((r) => {
-                const ItemIcon = ICONS[r.path] ?? FileIcon
-                return (
-                  <NavLink key={r.path} to={r.navTo ?? r.path} end={r.path === '/'} className="sidebar__link">
-                    <ItemIcon />
-                    {r.label[lang]}
-                  </NavLink>
-                )
-              })}
-            </div>
-          )
-        })}
-        <div className="sidebar__foot">{t('footer')}</div>
-      </nav>
-      <div className="shell__scrim" onClick={() => setOpen(false)} aria-hidden="true" />
+  function search(e: FormEvent) {
+    e.preventDefault()
+    const q = query.trim()
+    navigate(q ? `/invoices?q=${encodeURIComponent(q)}` : '/invoices')
+  }
 
-      <div className="shell__main">
-        <header className="topbar">
-          <div className="topbar__start">
-            <button type="button" className="icon-btn menu-btn" aria-controls="main-nav" aria-expanded={open} onClick={() => setOpen(true)} aria-label={t('openMenu')}>
-              <MenuIcon />
+  function tabLink(r: FeatureRoute, variant: 'navtab' | 'bottom') {
+    const Icon = ICONS[r.path] ?? FilesIcon
+    const active = isActive(r, location.pathname)
+    const count = r.path === '/payments' && pendingCount > 0 ? <span className="count-pill">{pendingCount}</span> : null
+    return (
+      <NavLink
+        key={r.path}
+        to={r.navTo ?? r.path}
+        className={variant === 'navtab' ? `navtab${active ? ' active' : ''}` : active ? 'active' : ''}
+        aria-current={active ? 'page' : undefined}
+      >
+        <Icon size={variant === 'navtab' ? 17 : 22} />
+        <span>{r.label[lang]}</span>
+        {count}
+      </NavLink>
+    )
+  }
+
+  return (
+    <div className={`app${dock ? ' app--dock' : ''}`}>
+      <a className="skip-link" href="#main">{t('skipToContent')}</a>
+      <header className="topbar">
+        <Link to="/" className="brand-link" aria-label={t('appName')}>
+          <Logo name={t('appName')} />
+        </Link>
+
+        <nav className="navtabs" aria-label={t('menu')}>
+          {tabs.map((r) => tabLink(r, 'navtab'))}
+        </nav>
+
+        <div className="topbar__end">
+          <form className="search-box" role="search" onSubmit={search}>
+            <SearchIcon size={16} />
+            <label htmlFor="global-search" className="visually-hidden">{t('searchInvoices')}</label>
+            <input
+              id="global-search"
+              ref={searchRef}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t('searchInvoices')}
+              dir="auto"
+            />
+            <kbd aria-hidden="true">/</kbd>
+          </form>
+
+          {!onAssistantPage && (
+            <button type="button" className="ask-btn" aria-pressed={dock} onClick={() => setDock((v) => !v)}>
+              <SparkIcon size={16} />
+              {t('ask')}
             </button>
-            <span className="topbar__company">
-              <BuildingIcon size={16} />
-              <bdi>{company.status === 'ready' && company.data ? company.data.name : '…'}</bdi>
+          )}
+
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={toggleTheme}
+            aria-label={theme === 'dark' ? t('theme.light') : t('theme.dark')}
+            title={theme === 'dark' ? t('theme.light') : t('theme.dark')}
+          >
+            {theme === 'dark' ? <SunIcon size={18} /> : <MoonIcon size={18} />}
+          </button>
+
+          {companyName && (
+            <span className="workspace" title={companyName}>
+              <bdi className="workspace__name">{companyName}</bdi>
+              <span className="workspace__mark" aria-hidden="true">{initials(companyName).charAt(0)}</span>
             </span>
-          </div>
-          <div className="topbar__end">
-            <button type="button" className="lang-toggle" lang={nextLang} onClick={switchLanguage}>
-              <GlobeIcon size={16} />
-              {t('switchLanguage')}
+          )}
+
+          <div className="menu" ref={menuRef}>
+            <button
+              type="button"
+              className="menu__button"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              aria-label={t('accountMenu')}
+              onClick={() => setMenuOpen((v) => !v)}
+            >
+              <Avatar name={user.full_name} size={34} solid />
+              <CaretDownIcon size={12} />
             </button>
-            <div className="user">
-              <span className="user__avatar" aria-hidden="true">
-                {initials(user.full_name)}
-              </span>
-              <span className="user__text">
-                <span className="user__name">{user.full_name}</span>
-                <span className="muted small">{t(`roles.${user.role}`)}</span>
-              </span>
-              <button type="button" className="icon-btn" onClick={auth.signOut} title={t('signOut')} aria-label={t('signOut')}>
-                <LogoutIcon />
-              </button>
-            </div>
+            {menuOpen && (
+              <div className="menu__panel" role="menu">
+                <div className="menu__head">
+                  <Avatar name={user.full_name} size={38} solid />
+                  <span>
+                    <strong>{user.full_name}</strong>
+                    <span className="muted small">{t(`roles.${user.role}`)}</span>
+                  </span>
+                </div>
+                {more.map((r) => {
+                  const Icon = ICONS[r.path] ?? FilesIcon
+                  return (
+                    <NavLink key={r.path} to={r.navTo ?? r.path} role="menuitem" className={`menu__item${isActive(r, location.pathname) ? ' active' : ''}`}>
+                      <Icon size={17} />
+                      {r.label[lang]}
+                    </NavLink>
+                  )
+                })}
+                {more.length > 0 && <div className="menu__sep" />}
+                <button type="button" role="menuitem" className="menu__item" lang={nextLang} onClick={switchLanguage}>
+                  <GlobeIcon size={17} />
+                  {t('switchLanguage')}
+                </button>
+                <button type="button" role="menuitem" className="menu__item" onClick={toggleTheme}>
+                  {theme === 'dark' ? <SunIcon size={17} /> : <MoonIcon size={17} />}
+                  {theme === 'dark' ? t('theme.light') : t('theme.dark')}
+                </button>
+                <div className="menu__sep" />
+                <button type="button" role="menuitem" className="menu__item" onClick={auth.signOut}>
+                  <LogoutIcon size={17} />
+                  {t('signOut')}
+                </button>
+              </div>
+            )}
           </div>
-        </header>
-        <Outlet />
+        </div>
+      </header>
+
+      <div className="app__body">
+        <div id="main" className="app__main">
+          <Outlet />
+        </div>
+        {dock && (
+          <>
+            <div className="scrim" onClick={() => setDock(false)} aria-hidden="true" />
+            <aside className="dock" aria-label={t('ask')}>
+              <AssistantChat variant="dock" onClose={() => setDock(false)} autoFocus />
+            </aside>
+          </>
+        )}
       </div>
+
+      <nav className="bottom-nav" aria-label={t('menuBottom')}>
+        {tabs.slice(0, 5).map((r) => tabLink(r, 'bottom'))}
+      </nav>
+      {!onAssistantPage && !dock && (
+        <button type="button" className="ask-fab" onClick={() => setDock(true)} aria-label={t('ask')}>
+          <SparkIcon size={22} />
+        </button>
+      )}
     </div>
   )
 }

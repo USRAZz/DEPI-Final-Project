@@ -37,6 +37,7 @@
   "action.execute_check": "Check before execution",
   "action.payments_export": "Bank file export",
   "action.invoice_upload": "Invoice upload",
+  "action.invoice_reread": "Invoice read again",
   "action.invoice_review": "Invoice review",
   "action.bank_change_request": "Bank change requested",
   "action.bank_change_confirm": "New account confirmed",

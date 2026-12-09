@@ -20,4 +20,10 @@ export type FeatureRoute = {
   section?: "work" | "control" | "settings";
   /** Kept out of the sidebar even without parameters. */
   hidden?: boolean;
+  /** Where the page sits in the shell: a top-bar tab, the user menu, or nowhere (reached from other pages). */
+  nav?: "tab" | "menu" | "none";
+  /** With nav "menu": these roles get it as a top-bar tab instead. */
+  tabRoles?: Role[];
+  /** Other paths that light up this tab (Approvals lives under Payments). */
+  activeFor?: string[];
 };
