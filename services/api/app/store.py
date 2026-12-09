@@ -451,7 +451,7 @@ def seeded_store() -> Store:
     created = _at("2026-06-15T09:00:00")
     demo = demo_invoices()
 
-    for cid, name in [(SAHARA, "Sahara Trading Co."), (OTHER, "Other Test Co.")]:
+    for cid, name in [(SAHARA, "القافلة للتجارة والتوريدات / Qafila Trading"), (OTHER, "Other Test Co.")]:
         s.companies[cid] = Company(id=cid, name=name, created_at=created)
 
     # No personal names: every sample account is named after its job.

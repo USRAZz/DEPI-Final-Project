@@ -79,7 +79,7 @@ Sample users (sample data only, named after their job): `admin@example.com` (Adm
 (Viewer); password `SecureFin@2026`. Sign-in is a JWT (`POST /auth/login`); the `X-User-Id` development login is off
 on deployments.
 
-Demo data: the sample company, Sahara Trading Co., works with 21 vendors and all 130 of the team's synthetic
+Demo data: the sample company, Qafila Trading (القافلة للتجارة والتوريدات), works with 21 vendors and all 130 of the team's synthetic
 invoices (the four sets in `tests/fixtures/synthetic`). `python -m app.seed` loads all 130, each with its PDF: paid
 history from July to November 2026, the newest invoices ready for a payment request (the last 20 arrived by
 e-mail), two hard-to-read scans waiting for a person, and the duplicates and bank-detail mismatches flagged for

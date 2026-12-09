@@ -4,8 +4,8 @@
     GET   /users                     company users                                   Admin
     POST  /users/invite              {email, full_name, role, language?} -> user + temporary password (shown once)
     PATCH /users/{id}                {role?, is_active?, language?}                  Admin; never yourself
-    GET   /audit?limit=              the company's audit log + hash-chain check      Admin / Approver / Accountant
-    GET   /security/summary          decisions by type, chain status                 any signed-in user
+    GET   /audit?limit=              the company's audit log + hash-chain check      Admin / Approver
+    GET   /security/summary          decisions by type, chain status (Control page)  Admin
 
 Four roles: Viewer, Accountant, Approver, Admin. Invited users have no other way in than the temporary password,
 which they change after the first sign-in (POST /me/password).
@@ -24,7 +24,9 @@ from .store import DuplicateRecord
 
 router = APIRouter()
 
-AUDIT_READERS = {Role.ADMIN, Role.APPROVER, Role.ACCOUNTANT}
+# The audit log shows who did what to which payment: the people who check payments read it. Accountants prepare the
+# payments it records and viewers only look at figures, so neither reads it (separation of duties).
+AUDIT_READERS = {Role.ADMIN, Role.APPROVER}
 
 
 @router.get("/company")
@@ -106,8 +108,8 @@ def audit_log(user: UserDep, gateway: GatewayDep, limit: int = Query(200, ge=1, 
 
 
 @router.get("/security/summary")
-def security_summary(user: UserDep, gateway: GatewayDep) -> dict:
-    """Counts only (no parameters), so every role may see how the controls are doing."""
+def security_summary(user: AdminDep, gateway: GatewayDep) -> dict:
+    """How the controls are doing (the Control page): the admin's view, who sets the controls."""
     data = _entries(gateway, user, 1000)
     counts: dict[str, int] = {}
     by_action: dict[str, int] = {}

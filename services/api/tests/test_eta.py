@@ -11,7 +11,7 @@ def eta(number="ETA-1001", issuer="Nile Supply Co.", issuer_id="200123456", rece
         lines=(("Internet service November", "1", "2017.54", "2300.00"),), tax="282.46", total="2300.00", **extra):
     doc = {
         "issuer": {"type": "B", "id": issuer_id, "name": issuer},
-        "receiver": {"type": "B", "id": receiver_id, "name": "Sahara Trading Co."},
+        "receiver": {"type": "B", "id": receiver_id, "name": "Qafila Trading"},
         "documentType": "I", "documentTypeVersion": "1.0", "dateTimeIssued": "2026-11-20T10:00:00Z",
         "taxpayerActivityCode": "6110", "internalID": number,
         "invoiceLines": [{"description": d, "itemType": "EGS", "itemCode": "EG-1-1", "unitType": "EA",

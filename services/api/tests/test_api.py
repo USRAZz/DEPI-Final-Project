@@ -267,6 +267,20 @@ class TestDeployment:
         monkeypatch.setenv("DEV_LOGIN", "1")
         assert client.get("/me", headers=as_user(ADMIN_USER)).status_code == 200
 
+    @pytest.mark.parametrize("key", [None, "short", "change-me-but-long-enough-to-pass-a-length-check"])
+    def test_vercel_with_a_database_needs_a_fixed_approval_key(self, monkeypatch, key):
+        """A random key per instance would break every stored approval signature after a cold start."""
+        import runpy
+        from pathlib import Path
+        monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@host/db")
+        if key is None:
+            monkeypatch.delenv("APPROVAL_HMAC_KEY", raising=False)
+        else:
+            monkeypatch.setenv("APPROVAL_HMAC_KEY", key)
+        entry = Path(__file__).resolve().parents[3] / "deploy" / "vercel" / "index.py"
+        with pytest.raises(RuntimeError, match="APPROVAL_HMAC_KEY"):
+            runpy.run_path(str(entry))
+
     @pytest.mark.parametrize("url", ["postgres://u:p@host/db?sslmode=require", "postgresql://u:p@host/db?sslmode=require",
                                      "postgresql+psycopg://u:p@host/db?sslmode=require"])
     def test_database_urls_get_the_psycopg_driver(self, url):

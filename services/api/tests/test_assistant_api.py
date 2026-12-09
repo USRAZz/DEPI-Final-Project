@@ -49,7 +49,17 @@ def test_invoices_list_has_the_tool_shape_newest_first(client, store):
                        "status": "FLAGGED", "total_amount": 7047.48, "invoice_date": "2026-10-20",
                        "duplicate_of": INV_0371}
     assert flagged["vendor_name"] == "مكتبة الصفوة / Safwa Stationery"  # Arabic / English, as the invoice prints it
+    original = next(r for r in rows if r["id"] == INV_0371)  # the duplicate names its original as the user knows it
+    assert flagged["duplicate_of_invoice"] == {"invoice_number": original["invoice_number"],
+                                               "invoice_date": original["invoice_date"],
+                                               "registered_on": store.invoice(INV_0371, 1).created_at.date().isoformat()}
+    assert original["duplicate_of_invoice"] is None
     assert [r["invoice_date"] for r in rows] == sorted((r["invoice_date"] for r in rows), reverse=True)
+
+
+def test_invoices_by_number_find_the_invoice_and_its_duplicate(client):
+    rows = client.get("/invoices", params={"invoice_number": "sf-1037"}, headers=as_user(ADMIN_USER)).json()
+    assert {r["id"] for r in rows} == {INV_0371, INV_0412}
 
 
 def test_invoices_without_fields_take_the_amount_of_their_payment_request(client, store):
