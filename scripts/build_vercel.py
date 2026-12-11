@@ -8,6 +8,7 @@ Layout: public/ = frontend/dist, api/index.py = deploy/vercel/index.py, securefi
 ai_core, prompts and policies in their usual places (the services find prompts and policies by relative path).
 """
 import json
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -41,9 +42,9 @@ VERCEL = {
     "framework": None,
     # 300 s: reading an invoice image with a vision model, then extracting and categorizing it, can take 1-2 minutes
     "functions": {"api/index.py": {"maxDuration": 300, "includeFiles": "securefin/**"}},
-    # next to the Neon database (eu-central-1, Frankfurt): the default region (iad1, Washington) added ~90 ms to
-    # every query, and a list page makes hundreds of round trips
-    "regions": ["fra1"],
+    # the function must run next to the Neon database: every read is ~6 round trips, so another continent adds
+    # ~100 ms each (a dashboard took 25 s). Our Neon is AWS us-east-1 -> iad1; a Frankfurt database -> VERCEL_REGION=fra1
+    "regions": [os.environ.get("VERCEL_REGION", "iad1")],
     "rewrites": [
         {"source": "/api/:path*", "destination": "/api/index?__path=:path*"},
         {"source": "/healthz", "destination": "/api/index?__path=__healthz"},
