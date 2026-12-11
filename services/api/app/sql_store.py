@@ -183,6 +183,27 @@ class SqlStore:
         return ApprovalResult(payment_request_id=request_id, status=row.status, reasons=row.reasons,
                               approvals_received=row.approvals_received, approvals_required=row.approvals_required)
 
+    def risks_for(self, request_ids: list[int]) -> dict[int, RiskScore]:
+        if not request_ids:
+            return {}
+        with self._session() as s:
+            rows = s.scalars(select(PaymentRiskRow).where(PaymentRiskRow.payment_request_id.in_(request_ids)))
+            return {r.payment_request_id: RiskScore.model_validate(_cols(r, skip=("payment_request_id",)))
+                    for r in rows}
+
+    def approval_results_for(self, request_ids: list[int]) -> dict[int, ApprovalResult]:
+        """The newest response per request, like approval_result()."""
+        if not request_ids:
+            return {}
+        with self._session() as s:
+            rows = s.scalars(select(ApprovalResponseRow)
+                             .where(ApprovalResponseRow.payment_request_id.in_(request_ids))
+                             .order_by(ApprovalResponseRow.id))  # ascending: the newest overwrites
+            return {r.payment_request_id: ApprovalResult(
+                        payment_request_id=r.payment_request_id, status=r.status, reasons=r.reasons,
+                        approvals_received=r.approvals_received, approvals_required=r.approvals_required)
+                    for r in rows}
+
     # -- writes ----------------------------------------------------------------
 
     def set_request_status(self, request_id: int, status: InvoiceStatus) -> None:

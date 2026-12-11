@@ -11,6 +11,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 from securefin_contracts import (
     ApprovalRequest,
+    ApprovalResult,
     ApprovalStatus,
     AuthorizeRequest,
     BankAccount,
@@ -95,12 +96,15 @@ def _claimant(store: DataStore, user: User, invoice_id: int) -> bool:
 
 
 def _approval_state(store: DataStore, request: PaymentRecord) -> ApprovalState:
-    result = store.approval_result(request.id)
+    return _approval_state_from(request, store.approval_result(request.id), store.risk(request.id))
+
+
+def _approval_state_from(request: PaymentRecord, result: ApprovalResult | None,
+                         risk: RiskScore | None) -> ApprovalState:
     if result is not None:
         return ApprovalState(status=result.status, approvals_received=result.approvals_received,
                              approvals_required=result.approvals_required, reasons=result.reasons)
     # shown before the first approval; the gateway decides (same rule: amount, currency, and a high or missing risk)
-    risk = store.risk(request.id)
     high_risk = risk is None or risk.score >= RISK_HOLD_SCORE
     expected = 2 if request.amount > DUAL_APPROVAL_LIMIT or request.currency != "EGP" or high_risk else 1
     return ApprovalState(status=ApprovalStatus.PENDING_APPROVAL, approvals_received=0, approvals_required=expected)
@@ -160,26 +164,25 @@ def dashboard(user: UserDep, store: StoreDep) -> DashboardView:
                                          title=vendor.name if vendor else (inv.fields.vendor if inv.fields else "—"),
                                          detail=inv.fields.invoice_no if inv.fields else f"#{inv.id}",
                                          codes=codes or [inv.status.value]))
-    for vendor in vendors.values():
+    on_hold = store.on_hold_account_count(user.company_id)
+    for vendor in vendors.values() if on_hold else ():  # one read per vendor only when some account is held
         held = [a for a in store.vendor_accounts(vendor.id, user.company_id) if a.status == BankAccountStatus.ON_HOLD]
         if held:
             alerts.append(DashboardAlert(kind="bank_change", id=vendor.id, title=vendor.name,
                                          detail=held[0].bank_name, codes=["VENDOR_CHANGE_PENDING"]))
 
+    users = {u.id: u for u in store.company_users(user.company_id)}
+    risks = store.risks_for([p.id for p in pending])
     return DashboardView(
         month_spend=Money(amount=sum((p.amount for p in paid_now), Decimal("0")).quantize(Decimal("0.01"))),
         invoices_paid=len(paid_now),
         pending_count=len(pending),
         above_limit_count=sum(p.amount > DUAL_APPROVAL_LIMIT for p in pending),
         flagged_count=store.flagged_invoice_count(user.company_id),
-        on_hold_count=store.on_hold_account_count(user.company_id),
+        on_hold_count=on_hold,
         pending=[
-            PendingRow(
-                request=p,
-                vendor=store.vendor(p.vendor_id, p.company_id),
-                created_by=store.user(p.creator_id),
-                risk=store.risk(p.id),
-            )
+            PendingRow(request=p, vendor=vendors.get(p.vendor_id), created_by=users.get(p.creator_id),
+                       risk=risks.get(p.id))
             for p in sorted(pending, key=lambda p: p.created_at)
         ],
         alerts=alerts,
@@ -235,14 +238,17 @@ def get_payment_info(request_id: int, store: StoreDep) -> PaymentRequestInfo:
 def list_payment_requests(user: UserDep, store: StoreDep,
                           status_: str | None = Query(None, alias="status")) -> list[PaymentRow]:
     """The company's payment requests, newest first. status = an InvoiceStatus value (PENDING_APPROVAL, ...)."""
-    rows = []
-    for p in sorted(store.company_requests(user.company_id), key=lambda p: p.created_at, reverse=True):
-        if status_ and p.status.value != status_.strip().upper():
-            continue
-        rows.append(PaymentRow(request=p, vendor=store.vendor(p.vendor_id, p.company_id),
-                               created_by=store.user(p.creator_id), risk=store.risk(p.id),
-                               approval=_approval_state(store, p)))
-    return rows
+    wanted = status_.strip().upper() if status_ else None
+    requests = [p for p in sorted(store.company_requests(user.company_id), key=lambda p: p.created_at, reverse=True)
+                if wanted is None or p.status.value == wanted]
+    # a handful of reads for the whole list, not five per row (each read is ~6 round trips to Neon)
+    vendors = {v.id: v for v in store.company_vendors(user.company_id)}
+    users = {u.id: u for u in store.company_users(user.company_id)}
+    ids = [p.id for p in requests]
+    risks, results = store.risks_for(ids), store.approval_results_for(ids)
+    return [PaymentRow(request=p, vendor=vendors.get(p.vendor_id), created_by=users.get(p.creator_id),
+                       risk=risks.get(p.id), approval=_approval_state_from(p, results.get(p.id), risks.get(p.id)))
+            for p in requests]
 
 
 def _risk_from_score(score: float) -> RiskScore:
