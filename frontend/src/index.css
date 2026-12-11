@@ -1,6 +1,5 @@
 /* صكّ · Sakk — design tokens and components.
-   Source: .superdesign/design-system.md (built from the Clay, Orb-lit orange, Amber Dogo Dark, Ember Void,
-   Framer and Violet Ledger systems). Logical properties only (inline-start/end), never left/right, so every
+   Logical properties only (inline-start/end), never left/right, so every
    screen mirrors correctly between Arabic (RTL) and English (LTR). */
 
 /* ───────── tokens: light ("sand") ───────── */
