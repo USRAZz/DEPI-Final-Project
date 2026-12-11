@@ -17,6 +17,8 @@ OUT = ROOT / ".vercel-build"
 SERVICES = ("api", "gateway", "risk", "agent", "extractor")
 IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", "tests", ".pytest_cache", ".venv", "notebooks")
 
+# pymupdf < 2: 2.x pulls onnxruntime, numpy and pymupdf4llm (~200 MB); the function then passes Vercel's bundle
+# limit and installs its dependencies at every cold start (3 s + imports, ~7 s before the first answer)
 REQUIREMENTS = """\
 fastapi>=0.115
 starlette>=0.40
@@ -29,7 +31,7 @@ python-multipart>=0.0.9
 pyyaml>=6.0
 openai>=1.40
 python-dotenv>=1.0
-pymupdf>=1.24
+pymupdf>=1.24,<2
 pillow>=10.0
 """
 
