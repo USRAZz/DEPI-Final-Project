@@ -34,6 +34,9 @@ pillow>=10.0
 """
 
 VERCEL = {
+    # no framework preset ("Other"): newer Vercel CLIs detect FastAPI and would route every request to one app,
+    # past public/ and the rewrites below
+    "framework": None,
     # 300 s: reading an invoice image with a vision model, then extracting and categorizing it, can take 1-2 minutes
     "functions": {"api/index.py": {"maxDuration": 300, "includeFiles": "securefin/**"}},
     # next to the Neon database (eu-central-1, Frankfurt): the default region (iad1, Washington) added ~90 ms to
